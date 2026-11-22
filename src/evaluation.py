@@ -261,6 +261,9 @@ def evaluate_mesh_on_dtu(
     return metrics
 
 
+evaluate_dtu_mesh = evaluate_mesh_on_dtu
+
+
 def _rotation_matrix_from_angles(elev_deg: float, azim_deg: float) -> np.ndarray:
     el = np.deg2rad(elev_deg)
     az = np.deg2rad(azim_deg)
@@ -387,7 +390,7 @@ def generate_reconstruction_comparison_figures(
     """
     Generate publication-grade 3D reconstruction visual comparison figures:
     1. Multi-view angle comparison (Front, Left-Oblique, Right-Oblique, Top-Oblique)
-       comparing Our Improved SDF-GS Refine vs. Raw Manifold vs. Baselines.
+       comparing Our Improved SDF-GS SDF-GS Refine vs. Raw Manifold vs. Baselines.
     2. Zoomed close-up geometry inspection highlighting fine surface details, edges,
        and hole elimination.
     """
@@ -395,7 +398,7 @@ def generate_reconstruction_comparison_figures(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     models_to_plot: List[Tuple[str, trimesh.Trimesh, Tuple[float, float, float]]] = [
-        ("SDF-GS Refine (Ours)", our_mesh, (0.72, 0.86, 0.98)),
+        ("SDF-GS SDF-GS Refine (Ours)", our_mesh, (0.72, 0.86, 0.98)),
         ("Ours (Untrimmed Manifold)", our_raw_mesh, (0.78, 0.80, 0.88)),
     ]
     palette = {

@@ -375,3 +375,130 @@ class GaussianModel:
                               and stats["opacity_finite"]
                               and stats["scale_finite"])
         return stats
+
+    # ------------------------------------------------------------------ #
+    # ArgonHigh compatibility aliases & classmethod loader
+    # ------------------------------------------------------------------ #
+    @property
+    def xyz(self) -> torch.Tensor:
+        return self.positions
+
+    @property
+    def rgb(self) -> torch.Tensor:
+        return self.colors
+
+    @property
+    def num_gaussians(self) -> int:
+        return int(self.positions.shape[0])
+
+    @property
+    def device(self) -> torch.device:
+        return self.positions.device
+
+    @property
+    def normals(self) -> torch.Tensor:
+        return self.estimated_normals()
+
+    @property
+    def rotmats(self) -> torch.Tensor:
+        return quat_to_rotmat(self.rotations)
+
+    @property
+    def precisions(self) -> torch.Tensor:
+        return self.covariance_inv()
+
+    @property
+    def max_radii(self) -> torch.Tensor:
+        return 3.0 * torch.max(self.scales, dim=-1).values
+
+    def to(self, device: str | torch.device) -> "GaussianModel":
+        dev = torch.device(device)
+        return GaussianModel(
+            positions=self.positions.to(dev),
+            opacity_logit=self.opacity_logit.to(dev),
+            log_scales=self.log_scales.to(dev),
+            quats=self.quats.to(dev),
+            sh_dc=self.sh_dc.to(dev),
+            sh_rest=self.sh_rest.to(dev) if self.sh_rest is not None else None,
+            source_path=self.source_path,
+        )
+
+    @staticmethod
+    def _compute_geometry_tensors(
+        scales: torch.Tensor,
+        quats: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        R = quat_to_rotmat(quats)
+        min_idx = torch.argmin(scales, dim=-1)
+        batch_idx = torch.arange(scales.shape[0], device=scales.device)
+        normals = R[batch_idx, :, min_idx]
+        normals = normals / (torch.norm(normals, dim=-1, keepdim=True) + 1e-12)
+        inv_var = 1.0 / torch.clamp(scales ** 2, min=1e-10)
+        precisions = torch.bmm(R * inv_var.unsqueeze(1), R.transpose(1, 2))
+        max_radii = 3.0 * torch.max(scales, dim=-1).values
+        return R, normals, precisions, max_radii
+
+    def update_parameters(
+        self,
+        xyz: torch.Tensor,
+        scales: torch.Tensor,
+        quats: torch.Tensor,
+        opacity: Optional[torch.Tensor] = None,
+    ) -> None:
+        self.positions = xyz.detach()
+        self.log_scales = torch.log(torch.clamp(scales.detach(), min=1e-6))
+        self.quats = quats.detach() / (torch.norm(quats.detach(), dim=-1, keepdim=True) + 1e-12)
+        if opacity is not None:
+            op = torch.clamp(opacity.detach(), 1e-4, 1.0 - 1e-4)
+            self.opacity_logit = torch.log(op / (1.0 - op))
+        self._cov_cache = None
+
+    @classmethod
+    def from_ply(
+        cls,
+        ply_path: str | Path,
+        min_opacity: float = 0.05,
+        max_scale_quantile: float = 0.995,
+        knn_outlier_k: int = 16,
+        knn_std_ratio: float = 3.5,
+        device: str | torch.device = "cpu",
+    ) -> Tuple["GaussianModel", dict]:
+        from scipy.spatial import cKDTree
+        dev_str = str(device) if (str(device) == "cpu" or torch.cuda.is_available()) else "cpu"
+        raw = cls.load_ply(ply_path, device="cpu")
+        n_raw = len(raw)
+        op_np = raw.opacity.numpy()
+        sc_np = raw.scales.numpy()
+        xyz_np = raw.positions.numpy()
+        mask_op = np.all(np.isfinite(xyz_np), axis=-1) & (op_np >= min_opacity)
+        s_max = sc_np.max(axis=-1)
+        s_min = sc_np.min(axis=-1)
+        s_thresh = float(np.quantile(s_max[mask_op] if mask_op.any() else s_max, max_scale_quantile))
+        idx_keep = np.where(mask_op & (s_max <= s_thresh) & (s_min >= 1e-6))[0]
+        if knn_outlier_k > 0 and len(idx_keep) > knn_outlier_k + 10:
+            pts_sub = xyz_np[idx_keep]
+            dists, _ = cKDTree(pts_sub).query(pts_sub, k=knn_outlier_k + 1, workers=-1)
+            mean_knn = dists[:, 1:].mean(axis=-1)
+            idx_keep = idx_keep[mean_knn <= float(mean_knn.mean() + knn_std_ratio * mean_knn.std())]
+
+        keep_t = torch.as_tensor(idx_keep, dtype=torch.long)
+        filtered = cls(
+            positions=raw.positions[keep_t].to(dev_str),
+            opacity_logit=raw.opacity_logit[keep_t].to(dev_str),
+            log_scales=raw.log_scales[keep_t].to(dev_str),
+            quats=raw.quats[keep_t].to(dev_str),
+            sh_dc=raw.sh_dc[keep_t].to(dev_str),
+            sh_rest=raw.sh_rest[keep_t].to(dev_str) if raw.sh_rest is not None else None,
+            source_path=str(ply_path),
+        )
+        flat_np = filtered.flatness().detach().cpu().numpy()
+        stats = {
+            "num_raw": int(n_raw),
+            "num_kept": int(len(filtered)),
+            "retention_ratio": float(len(filtered) / max(n_raw, 1)),
+            "mean_flatness": float(flat_np.mean()) if len(flat_np) else 0.0,
+        }
+        return filtered, stats
+
+
+quat_to_rotmat_torch = quat_to_rotmat

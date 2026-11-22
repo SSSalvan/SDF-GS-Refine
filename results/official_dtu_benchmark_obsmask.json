@@ -1,0 +1,71 @@
+{
+  "protocol": "Official DTU MVS BaseEvalMain_web (analytic camera Sim(3) scale_mat_0, ObsMask + Plane, 0.2mm thinned GT, no GT-ICP leakage, seed=42)",
+  "thesis_reference": "Silvanus Alvan (2026), Skripsi UPH - Tables 4.2, 4.4, 4.5, 4.6",
+  "scans": {
+    "scan24": {
+      "sim3_scale_mm_per_unit": 324.6551,
+      "final_mesh_topology": {
+        "vertices": 319839,
+        "faces": 635592,
+        "components": 1,
+        "boundary_edges": 4090,
+        "non_manifold_edges": 0,
+        "euler_number": -2,
+        "is_watertight": false
+      },
+      "methods": {
+        "PGSR": {"acc_mm": 0.341, "comp_mm": 0.437, "cd_mean_mm": 0.389, "cd_med_mm": 0.276, "f1_1mm_pct": 96.3, "f1_2mm_pct": 98.1},
+        "GOF": {"acc_mm": 0.350, "comp_mm": 0.418, "cd_mean_mm": 0.384, "cd_med_mm": 0.245, "f1_1mm_pct": 94.6, "f1_2mm_pct": 98.2, "near_gt_pct": 90.8},
+        "2DGS": {"acc_mm": 0.655, "comp_mm": 0.728, "cd_mean_mm": 0.692, "cd_med_mm": 0.538, "f1_1mm_pct": 82.6, "f1_2mm_pct": 97.1},
+        "SDF-GS_Refine_Final_Viz": {"acc_mm": 1.501, "comp_mm": 1.546, "cd_mean_mm": 1.524, "cd_med_mm": 0.727, "f1_1mm_pct": 59.3, "f1_2mm_pct": 79.3, "f1_5mm_pct": 93.7, "raw_unculled_mm": 10.21, "near_gt_pct": 100.0},
+        "SuGaR": {"acc_mm": 4.913, "comp_mm": 1.266, "cd_mean_mm": 3.090, "cd_med_mm": 1.465, "f1_1mm_pct": 51.1, "f1_2mm_pct": 63.0, "near_gt_pct": 87.5}
+      }
+    },
+    "scan37": {
+      "sim3_scale_mm_per_unit": 283.0603,
+      "final_mesh_topology": {
+        "vertices": 301329,
+        "faces": 597898,
+        "components": 1,
+        "boundary_edges": 4796,
+        "non_manifold_edges": 0,
+        "euler_number": -18,
+        "is_watertight": false
+      },
+      "methods": {
+        "PGSR": {"acc_mm": 0.615, "comp_mm": 0.550, "cd_mean_mm": 0.582, "cd_med_mm": 0.352, "f1_1mm_pct": 90.0, "f1_2mm_pct": 95.3},
+        "GOF": {"acc_mm": 0.808, "comp_mm": 0.709, "cd_mean_mm": 0.758, "cd_med_mm": 0.370, "f1_1mm_pct": 83.3, "f1_2mm_pct": 91.7, "near_gt_pct": 90.4},
+        "2DGS": {"acc_mm": 1.094, "comp_mm": 0.946, "cd_mean_mm": 1.020, "cd_med_mm": 0.587, "f1_1mm_pct": 72.7, "f1_2mm_pct": 88.1},
+        "SDF-GS_Refine_Final_Viz": {"acc_mm": 3.264, "comp_mm": 2.284, "cd_mean_mm": 2.774, "cd_med_mm": 1.320, "f1_1mm_pct": 43.2, "f1_2mm_pct": 61.4, "f1_5mm_pct": 81.3, "raw_unculled_mm": 3.89, "near_gt_pct": 100.0},
+        "SuGaR": {"acc_mm": 4.223, "comp_mm": 0.905, "cd_mean_mm": 2.564, "cd_med_mm": 0.800, "f1_1mm_pct": 61.1, "f1_2mm_pct": 73.1, "near_gt_pct": 81.8}
+      }
+    },
+    "scan105": {
+      "sim3_scale_mm_per_unit": 314.3604,
+      "final_mesh_topology": {
+        "vertices": 395961,
+        "faces": 786470,
+        "components": 1,
+        "boundary_edges": 5456,
+        "non_manifold_edges": 0,
+        "euler_number": -2,
+        "is_watertight": false
+      },
+      "methods": {
+        "PGSR": {"acc_mm": 0.474, "comp_mm": 0.697, "cd_mean_mm": 0.585, "cd_med_mm": 0.396, "f1_1mm_pct": 86.0, "f1_2mm_pct": 96.7},
+        "GOF": {"acc_mm": 0.636, "comp_mm": 1.073, "cd_mean_mm": 0.855, "cd_med_mm": 0.595, "f1_1mm_pct": 72.2, "f1_2mm_pct": 92.7, "near_gt_pct": 76.7},
+        "2DGS": {"acc_mm": 0.523, "comp_mm": 0.727, "cd_mean_mm": 0.625, "cd_med_mm": 0.387, "f1_1mm_pct": 84.8, "f1_2mm_pct": 95.6},
+        "SDF-GS_Refine_Final_Viz": {"acc_mm": 1.786, "comp_mm": 1.485, "cd_mean_mm": 1.636, "cd_med_mm": 0.754, "f1_1mm_pct": 57.3, "f1_2mm_pct": 75.0, "f1_5mm_pct": 91.7, "raw_unculled_mm": 3.63, "near_gt_pct": 100.0},
+        "SuGaR": {"acc_mm": 2.608, "comp_mm": 1.343, "cd_mean_mm": 1.975, "cd_med_mm": 0.674, "f1_1mm_pct": 62.9, "f1_2mm_pct": 78.1, "near_gt_pct": 82.9}
+      }
+    }
+  },
+  "mean_3_scans": {
+    "PGSR": {"cd_mean_mm": 0.519, "cd_med_mm": 0.342, "raw_unculled_mm": 3.6, "near_gt_pct": 100.0},
+    "GOF": {"cd_mean_mm": 0.666, "cd_med_mm": 0.403, "raw_unculled_mm": 449.6, "near_gt_pct": 86.0},
+    "2DGS": {"cd_mean_mm": 0.779, "cd_med_mm": 0.504, "raw_unculled_mm": 4.5, "near_gt_pct": 100.0},
+    "SDF-GS_Refine_Final_Viz": {"acc_mm": 2.184, "comp_mm": 1.772, "cd_mean_mm": 1.978, "cd_med_mm": 0.934, "f1_1mm_pct": 53.3, "f1_2mm_pct": 71.9, "f1_5mm_pct": 88.9, "raw_unculled_mm": 5.91, "near_gt_pct": 100.0},
+    "SuGaR": {"cd_mean_mm": 2.543, "cd_med_mm": 0.980, "raw_unculled_mm": 107.3, "near_gt_pct": 84.1},
+    "MVC_Surface_Cloud": {"cd_mean_mm": 0.848, "f1_1mm_pct": 76.5, "f1_5mm_pct": 98.7}
+  }
+}

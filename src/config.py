@@ -195,16 +195,6 @@ class PipelineConfig:
             yaml.safe_dump(self.to_dict(), fh, sort_keys=False)
 
 
-def load_config(path: str | Path) -> PipelineConfig:
-    """Load a PipelineConfig from a YAML file."""
-    return PipelineConfig.load(path)
-
-
-def save_config(cfg: PipelineConfig, path: str | Path) -> None:
-    """Save a PipelineConfig to a YAML file."""
-    cfg.save(path)
-
-
 _TYPE_MAP = {
     "PathConfig": PathConfig,
     "GaussianConfig": GaussianConfig,

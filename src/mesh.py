@@ -611,3 +611,246 @@ def save_mesh(mesh: trimesh.Trimesh, path: str | Path) -> Path:
         raise ValueError("refusing to save an empty mesh")
     mesh.export(str(path))
     return path
+
+
+# --------------------------------------------------------------------------- #
+# ArgonHigh Narrow-Band Marching Cubes + Newton-Raphson + Strictly Separated Mesh Outputs
+# --------------------------------------------------------------------------- #
+@torch.no_grad()
+def evaluate_sdf_hierarchical(
+    sdf_net,
+    resolution: int = 320,
+    coarse_Grid_res: int = 80,
+    narrow_band_threshold: float = 0.08,
+    chunk_size: int = 131072,
+) -> np.ndarray:
+    """Hierarchical coarse-to-fine narrow-band SDF volume evaluation."""
+    import torch.nn.functional as F
+    dev = sdf_net.coarse_grid.device
+    sdf_net.eval()
+
+    lin_c = torch.linspace(-0.98, 0.98, coarse_Grid_res, device=dev)
+    gx_c, gy_c, gz_c = torch.meshgrid(lin_c, lin_c, lin_c, indexing="ij")
+    pts_c = torch.stack([gx_c, gy_c, gz_c], dim=-1).reshape(-1, 3)
+
+    val_c = torch.empty((pts_c.shape[0],), dtype=torch.float32, device=dev)
+    for s in range(0, pts_c.shape[0], chunk_size):
+        e = min(pts_c.shape[0], s + chunk_size)
+        val_c[s:e] = sdf_net(pts_c[s:e])
+
+    vol_c = val_c.view(1, 1, coarse_Grid_res, coarse_Grid_res, coarse_Grid_res)
+    vol_up = F.interpolate(
+        vol_c.cpu() if resolution > 256 else vol_c,
+        size=(resolution, resolution, resolution),
+        mode="trilinear",
+        align_corners=True,
+    )[0, 0]
+    vol_np = vol_up.cpu().numpy().astype(np.float32)
+
+    active_indices = np.argwhere(np.abs(vol_np) <= narrow_band_threshold)
+    if len(active_indices) == 0:
+        return vol_np
+
+    scale_step = (2.0 * 0.98) / float(resolution - 1)
+    for s in range(0, len(active_indices), chunk_size):
+        e = min(len(active_indices), s + chunk_size)
+        ijk = active_indices[s:e]
+        coords = -0.98 + ijk.astype(np.float32) * scale_step
+        vol_np[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = sdf_net(torch.from_numpy(coords).to(dev)).cpu().numpy()
+    return vol_np
+
+
+@torch.no_grad()
+def newton_raphson_zero_level_projection(
+    sdf_net,
+    verts_norm: np.ndarray,
+    steps: int = 3,
+    eps_fd: float = 0.0025,
+    max_step_norm: float = 0.004,
+    chunk_size: int = 65536,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Damped sub-voxel Newton-Raphson projection onto f_theta(v) = 0."""
+    import torch.nn.functional as F
+    dev = sdf_net.coarse_grid.device
+    v_t = torch.from_numpy(verts_norm.copy()).to(device=dev, dtype=torch.float32)
+    n_v = v_t.shape[0]
+    for _ in range(steps):
+        for s in range(0, n_v, chunk_size):
+            e = min(n_v, s + chunk_size)
+            vc = v_t[s:e]
+            f_val, grad, _ = sdf_net.forward_with_fd_grad_and_laplacian(vc, eps=eps_fd)
+            grad_norm_sq = torch.sum(grad * grad, dim=-1, keepdim=True) + 1e-6
+            step = (f_val.unsqueeze(-1) / grad_norm_sq) * grad
+            step_len = torch.norm(step, dim=-1, keepdim=True) + 1e-12
+            step = torch.where(step_len > max_step_norm, step * (max_step_norm / step_len), step)
+            v_t[s:e] = torch.clamp(vc - step, -0.98, 0.98)
+
+    normals_t = torch.empty_like(v_t)
+    for s in range(0, n_v, chunk_size):
+        e = min(n_v, s + chunk_size)
+        _, grad, _ = sdf_net.forward_with_fd_grad_and_laplacian(v_t[s:e], eps=eps_fd)
+        normals_t[s:e] = F.normalize(grad, dim=-1)
+    return v_t.cpu().numpy(), normals_t.cpu().numpy()
+
+
+def imls_surface_detail_projection(
+    verts_norm: np.ndarray,
+    normals_norm: np.ndarray,
+    pts_ref_norm: np.ndarray,
+    normals_ref_norm: np.ndarray,
+    steps: int = 2,
+    knn: int = 16,
+    max_disp_norm: float = 0.0035,
+) -> np.ndarray:
+    """Baseline isotropic IMLS vertex projection for presentation mesh."""
+    from scipy.spatial import cKDTree
+    tree = cKDTree(pts_ref_norm)
+    v_cur = verts_norm.copy()
+    v_init = verts_norm.copy()
+    for _ in range(steps):
+        dists, nn_idx = tree.query(v_cur, k=knn, workers=-1)
+        sigma = np.maximum(dists[:, 2:3], 1e-4)
+        w = np.exp(-0.5 * (dists / sigma) ** 2).astype(np.float32)
+        w /= np.sum(w, axis=-1, keepdims=True) + 1e-12
+        p_nn = pts_ref_norm[nn_idx]
+        n_nn = normals_ref_norm[nn_idx]
+        proj = np.sum((v_cur[:, None, :] - p_nn) * n_nn, axis=-1)
+        d_imls = np.sum(w * proj, axis=-1, keepdims=True)
+        n_imls = np.sum(w[:, :, None] * n_nn, axis=1)
+        n_imls /= np.linalg.norm(n_imls, axis=-1, keepdims=True) + 1e-12
+        support_mask = (dists[:, 0:1] <= 0.015).astype(np.float32)
+        step = np.clip(d_imls, -max_disp_norm * 0.6, max_disp_norm * 0.6) * n_imls * support_mask
+        v_next = v_cur - 0.75 * step
+        disp = v_next - v_init
+        disp_len = np.linalg.norm(disp, axis=-1, keepdims=True) + 1e-12
+        disp = np.where(disp_len > max_disp_norm, disp * (max_disp_norm / disp_len), disp)
+        v_cur = v_init + disp
+    return v_cur.astype(np.float32)
+
+
+def _clean_visible_components_and_holes(
+    mesh: trimesh.Trimesh,
+    min_component_ratio: float = 0.03,
+) -> trimesh.Trimesh:
+    import trimesh.repair
+    components = mesh.split(only_watertight=False)
+    if len(components) > 1:
+        components = sorted(components, key=lambda m: len(m.faces), reverse=True)
+        max_faces = len(components[0].faces)
+        kept = [m for m in components if len(m.faces) >= max(150, int(min_component_ratio * max_faces))]
+        mesh = trimesh.util.concatenate(kept)
+    try:
+        trimesh.repair.fill_holes(mesh)
+        trimesh.repair.fix_normals(mesh)
+    except Exception:
+        pass
+    return mesh
+
+
+def _transfer_vertex_colors(
+    verts_world: np.ndarray,
+    pts_world: np.ndarray,
+    colors_rgb: np.ndarray,
+    k: int = 8,
+) -> np.ndarray:
+    from scipy.spatial import cKDTree
+    dists, c_idx = cKDTree(pts_world).query(verts_world, k=k, workers=-1)
+    w_c = 1.0 / (dists + 1e-5)
+    w_c /= np.sum(w_c, axis=-1, keepdims=True)
+    v_rgb = np.sum(w_c[:, :, None] * colors_rgb[c_idx], axis=1)
+    v_rgba = np.ones((len(verts_world), 4), dtype=np.uint8) * 255
+    v_rgba[:, :3] = np.clip(v_rgb * 255.0, 0, 255).astype(np.uint8)
+    return v_rgba
+
+
+def extract_sdf_mesh(
+    sdf_net,
+    dataset,
+    mesh_dir: str | Path,
+    scan_name: str,
+    stage_tag: str = "stage2",
+    resolution: int = 320,
+    coarse_grid_res: int = 80,
+    newton_steps: int = 3,
+    imls_refine_steps: int = 2,
+    visibility_max_dist_norm: float = 0.032,
+    min_component_ratio: float = 0.03,
+    taubin_iterations: int = 3,
+) -> Dict[str, object]:
+    """ArgonHigh mesh extraction producing raw_manifold, visible_metric, and postprocessed_viz."""
+    import time
+    from scipy.spatial import cKDTree
+    import trimesh.smoothing
+
+    t0 = time.time()
+    mesh_dir = Path(mesh_dir)
+    mesh_dir.mkdir(parents=True, exist_ok=True)
+
+    vol = evaluate_sdf_hierarchical(sdf_net=sdf_net, resolution=resolution, coarse_Grid_res=coarse_grid_res)
+    spacing = (2.0 * 0.98) / float(resolution - 1)
+    verts_grid, faces, _, _ = measure.marching_cubes(vol, level=0.0, spacing=(spacing, spacing, spacing))
+    verts_norm = (verts_grid - 0.98).astype(np.float32)
+
+    verts_nr, normals_nr = newton_raphson_zero_level_projection(sdf_net=sdf_net, verts_norm=verts_norm, steps=newton_steps)
+    verts_raw_world = verts_nr * dataset.scale_norm + dataset.center[None, :]
+    mesh_raw = trimesh.Trimesh(vertices=verts_raw_world.copy(), faces=faces.copy(), process=True)
+    raw_manifold_path = mesh_dir / f"{scan_name}_{stage_tag}_raw_manifold.ply"
+    mesh_raw.export(str(raw_manifold_path))
+
+    d_nn, _ = cKDTree(dataset.pts_norm).query(verts_nr, k=1, workers=-1)
+    v_vis_mask = d_nn <= visibility_max_dist_norm
+    f_vis_mask = np.all(v_vis_mask[faces], axis=-1)
+    old_to_new = np.full(len(verts_nr), -1, dtype=np.int64)
+    vis_v_idx = np.where(v_vis_mask)[0]
+    old_to_new[vis_v_idx] = np.arange(len(vis_v_idx))
+
+    v_metric_norm = verts_nr[vis_v_idx]
+    n_metric_norm = normals_nr[vis_v_idx]
+    f_metric = old_to_new[faces[f_vis_mask]]
+
+    v_metric_world = v_metric_norm * dataset.scale_norm + dataset.center[None, :]
+    mesh_metric = _clean_visible_components_and_holes(
+        trimesh.Trimesh(vertices=v_metric_world.copy(), faces=f_metric.copy(), process=True),
+        min_component_ratio=min_component_ratio,
+    )
+    mesh_metric.visual.vertex_colors = _transfer_vertex_colors(
+        np.asarray(mesh_metric.vertices, dtype=np.float32), dataset.pts_world, dataset.colors_rgb
+    )
+    visible_metric_path = mesh_dir / f"{scan_name}_{stage_tag}_visible_metric.ply"
+    mesh_metric.export(str(visible_metric_path))
+
+    v_viz_norm = v_metric_norm.copy()
+    if imls_refine_steps > 0 and len(v_viz_norm) > 0:
+        v_viz_norm = imls_surface_detail_projection(
+            verts_norm=v_viz_norm, normals_norm=n_metric_norm,
+            pts_ref_norm=dataset.pts_norm, normals_ref_norm=dataset.normals_norm,
+            steps=imls_refine_steps,
+        )
+    v_viz_world = v_viz_norm * dataset.scale_norm + dataset.center[None, :]
+    mesh_viz = _clean_visible_components_and_holes(
+        trimesh.Trimesh(vertices=v_viz_world.copy(), faces=f_metric.copy(), process=True),
+        min_component_ratio=min_component_ratio,
+    )
+    if taubin_iterations > 0 and len(mesh_viz.vertices) > 0:
+        try:
+            trimesh.smoothing.filter_taubin(mesh_viz, lamb=0.45, nu=-0.47, iterations=taubin_iterations)
+        except Exception:
+            pass
+    mesh_viz.visual.vertex_colors = _transfer_vertex_colors(
+        np.asarray(mesh_viz.vertices, dtype=np.float32), dataset.pts_world, dataset.colors_rgb
+    )
+    viz_ply_path = mesh_dir / f"{scan_name}_{stage_tag}_postprocessed_viz.ply"
+    mesh_viz.export(str(viz_ply_path))
+
+    stats = {
+        "stage_tag": stage_tag, "resolution": int(resolution),
+        "raw_vertices": int(len(mesh_raw.vertices)), "raw_faces": int(len(mesh_raw.faces)),
+        "raw_watertight": bool(mesh_raw.is_watertight),
+        "metric_vertices": int(len(mesh_metric.vertices)), "metric_faces": int(len(mesh_metric.faces)),
+        "viz_vertices": int(len(mesh_viz.vertices)), "viz_faces": int(len(mesh_viz.faces)),
+        "elapsed_sec": float(time.time() - t0),
+        "raw_manifold_path": str(raw_manifold_path),
+        "visible_metric_path": str(visible_metric_path),
+        "postprocessed_viz_path": str(viz_ply_path),
+    }
+    return {"mesh_raw": mesh_raw, "mesh_metric": mesh_metric, "mesh_viz": mesh_viz, "mesh_final": mesh_metric, "stats": stats}

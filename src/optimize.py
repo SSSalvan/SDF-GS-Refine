@@ -22,7 +22,10 @@ from typing import Callable, Dict, List, Optional
 
 import torch
 
-from .cameras import Camera
+try:
+    from .cameras import Camera
+except ImportError:  # ArgonHigh cameras.py defines CameraPose
+    from .cameras import CameraPose as Camera  # type: ignore
 from .config import JointConfig, SDFConfig, SamplingConfig, TransmittanceConfig
 from .gaussian import GaussianModel
 from .io_utils import atomic_torch_save, ensure_dir, now_utc, write_json
@@ -835,3 +838,193 @@ def diagnose_frozen_target_gradient(
         "gradient_norm": float(grad.norm()) if grad is not None else 0.0,
         "n_parameters": int(parameters.numel()),
     }
+
+
+# --------------------------------------------------------------------------- #
+# ArgonHigh Stage-1 HybridSDF Training Engine
+# --------------------------------------------------------------------------- #
+def set_random_seed(seed: int = 42) -> None:
+    import random
+    import numpy as np
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def save_stage1_checkpoint(
+    ckpt_path: Path,
+    sdf_net,
+    dataset,
+    optimizer: Optional[torch.optim.Optimizer] = None,
+    scheduler: Optional[torch.optim.lr_scheduler._LRScheduler] = None,
+    iteration: int = 0,
+    history: Optional[List[Dict[str, float]]] = None,
+    seed: int = 42,
+) -> Path:
+    ckpt_path = Path(ckpt_path)
+    ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model_state_dict": sdf_net.state_dict(),
+        "center": dataset.center,
+        "scale_norm": dataset.scale_norm,
+        "coarse_res": int(sdf_net.coarse_grid.shape[-1]),
+        "fine_res": int(sdf_net.fine_grid.shape[-1]),
+        "hidden_dim": int(sdf_net.hidden_dim),
+        "num_layers": int(sdf_net.num_layers),
+        "n_freqs": int(sdf_net.pe.n_freqs),
+        "residual_scale": float(getattr(sdf_net, "residual_scale", 0.22)),
+        "use_hash_grid": bool(getattr(sdf_net, "use_hash_grid", False)),
+        "iteration": int(iteration),
+        "seed": int(seed),
+        "history": history or [],
+    }
+    if optimizer is not None:
+        payload["optimizer_state_dict"] = optimizer.state_dict()
+    if scheduler is not None:
+        payload["scheduler_state_dict"] = scheduler.state_dict()
+    tmp_path = ckpt_path.with_suffix(".tmp.pt")
+    torch.save(payload, tmp_path)
+    tmp_path.replace(ckpt_path)
+    return ckpt_path
+
+
+def train_sdf_stage1(
+    dataset,
+    checkpoint_dir: str | Path,
+    log_dir: str | Path,
+    coarse_res: int = 64,
+    fine_res: int = 224,
+    hidden_dim: int = 160,
+    num_layers: int = 5,
+    n_freqs: int = 6,
+    residual_scale: float = 0.22,
+    use_hash_grid: bool = True,
+    iterations: int = 3500,
+    batch_surface: int = 8192,
+    batch_band: int = 8192,
+    batch_free: int = 2048,
+    batch_eikonal: int = 4096,
+    lr_mlp: float = 5e-4,
+    lr_grid: float = 1e-4,
+    w_surf: float = 15.0,
+    w_imls: float = 10.0,
+    w_normal: float = 2.5,
+    w_eikonal: float = 0.5,
+    w_free: float = 2.0,
+    w_lap: float = 0.05,
+    w_anchor: float = 2.0,
+    log_every: int = 100,
+    save_every: int = 500,
+    resume: bool = False,
+    resume_from: Optional[str | Path] = None,
+    seed: int = 42,
+    device: str | torch.device = "cuda",
+):
+    import json
+    import time
+    from .losses import SDFTrainingLoss
+    from .sdf import HybridSDFNetwork, build_imls_grids
+
+    set_random_seed(seed)
+    dev = torch.device(device if (str(device) == "cpu" or torch.cuda.is_available()) else "cpu")
+    checkpoint_dir, log_dir = Path(checkpoint_dir), Path(log_dir)
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    coarse_init, fine_init = build_imls_grids(
+        pts_norm=dataset.pts_norm, normals_norm=dataset.normals_norm,
+        coarse_res=coarse_res, fine_res=fine_res, imls_knn=16,
+    )
+    sdf_net = HybridSDFNetwork(
+        coarse_res=coarse_res, fine_res=fine_res, hidden_dim=hidden_dim,
+        num_layers=num_layers, n_freqs=n_freqs, residual_scale=residual_scale,
+        use_hash_grid=use_hash_grid,
+    ).to(dev)
+    sdf_net.initialize_grids_from_imls(coarse_init, fine_init)
+
+    criterion = SDFTrainingLoss(
+        w_surf=w_surf, w_imls=w_imls, w_normal=w_normal,
+        w_eikonal=w_eikonal, w_free=w_free, w_lap=w_lap, w_anchor=w_anchor,
+    ).to(dev)
+    param_groups = [
+        {"params": sdf_net.mlp.parameters(), "lr": lr_mlp, "weight_decay": 1e-5},
+        {"params": [sdf_net.coarse_grid, sdf_net.fine_grid], "lr": lr_grid, "weight_decay": 0.0},
+    ]
+    if sdf_net.hash_enc is not None:
+        param_groups.append({"params": sdf_net.hash_enc.parameters(), "lr": lr_mlp * 2.0, "weight_decay": 0.0})
+    optimizer = torch.optim.AdamW(param_groups)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(iterations, 1), eta_min=lr_mlp * 0.05)
+
+    start_iter = 1
+    history: List[Dict[str, float]] = []
+    resume_ckpt = Path(resume_from) if (resume_from is not None and Path(resume_from).exists()) else None
+    if resume_ckpt is None and resume:
+        for cand in [checkpoint_dir / "sdf_stage1_latest.pt", checkpoint_dir / "sdf_stage1_final.pt"]:
+            if cand.exists():
+                resume_ckpt = cand
+                break
+    if resume_ckpt is not None:
+        ckpt_data = torch.load(resume_ckpt, map_location=dev, weights_only=False)
+        sdf_net.load_state_dict(ckpt_data["model_state_dict"])
+        if "optimizer_state_dict" in ckpt_data:
+            optimizer.load_state_dict(ckpt_data["optimizer_state_dict"])
+        if "scheduler_state_dict" in ckpt_data:
+            scheduler.load_state_dict(ckpt_data["scheduler_state_dict"])
+        start_iter = int(ckpt_data.get("iteration", 0)) + 1
+        history = list(ckpt_data.get("history", []))
+
+    pts_surf_t = torch.from_numpy(dataset.pts_norm).to(dev)
+    nrm_surf_t = torch.from_numpy(dataset.normals_norm).to(dev)
+    q_band_t = torch.from_numpy(dataset.q_band_norm).to(dev)
+    sdf_band_t = torch.from_numpy(dataset.sdf_band_norm).to(dev)
+    nrm_band_t = torch.from_numpy(dataset.nrm_band_norm).to(dev)
+    free_pts_t = torch.from_numpy(dataset.free_pts_norm).to(dev)
+    free_dist_t = torch.from_numpy(dataset.free_dist_norm).to(dev)
+
+    t_train = time.time()
+    for it in range(start_iter, iterations + 1):
+        progress = it / float(max(iterations, 1))
+        sdf_net.set_anneal_progress(min(1.0, 0.25 + 1.5 * progress))
+        eps_fd = float(0.010 * (1.0 - 0.65 * progress))
+        idx_s = torch.randint(0, pts_surf_t.shape[0], (batch_surface,), device=dev)
+        idx_b = torch.randint(0, q_band_t.shape[0], (batch_band,), device=dev)
+        if free_pts_t.shape[0] > 0:
+            idx_f = torch.randint(0, free_pts_t.shape[0], (batch_free,), device=dev)
+            x_f, d_f = free_pts_t[idx_f], free_dist_t[idx_f]
+        else:
+            x_f, d_f = torch.empty((0, 3), device=dev), torch.empty((0,), device=dev)
+        x_u = (torch.rand((batch_eikonal // 2, 3), device=dev) * 1.90) - 0.95
+        x_ns = torch.clamp(
+            pts_surf_t[torch.randint(0, pts_surf_t.shape[0], (batch_eikonal // 2,), device=dev)]
+            + torch.randn((batch_eikonal // 2, 3), device=dev) * 0.025,
+            -0.96, 0.96,
+        )
+        optimizer.zero_grad(set_to_none=True)
+        losses = criterion(
+            sdf_net=sdf_net, x_surf=pts_surf_t[idx_s], n_surf=nrm_surf_t[idx_s],
+            q_band=q_band_t[idx_b], sdf_band_target=sdf_band_t[idx_b], nrm_band_target=nrm_band_t[idx_b],
+            x_free=x_f, d_free_min=d_f, x_eik=torch.cat([x_u, x_ns], dim=0), eps_fd=eps_fd,
+        )
+        losses["loss_total"].backward()
+        torch.nn.utils.clip_grad_norm_(sdf_net.parameters(), max_norm=1.0)
+        optimizer.step()
+        scheduler.step()
+
+        if it % log_every == 0 or it == 1 or it == iterations:
+            history.append({
+                "iter": int(it), "loss_total": float(losses["loss_total"].item()),
+                "loss_surf": float(losses["loss_surf"].item()), "loss_imls": float(losses["loss_imls"].item()),
+                "loss_normal": float(losses["loss_normal"].item()), "loss_eikonal": float(losses["loss_eikonal"].item()),
+                "loss_free": float(losses["loss_free"].item()), "loss_lap": float(losses["loss_lap"].item()),
+                "grad_norm_mean": float(losses["grad_norm_mean"].item()),
+                "lr": float(optimizer.param_groups[0]["lr"]), "elapsed_sec": float(time.time() - t_train),
+            })
+        if save_every > 0 and (it % save_every == 0 or it == iterations):
+            save_stage1_checkpoint(checkpoint_dir / "sdf_stage1_latest.pt", sdf_net, dataset, optimizer, scheduler, it, history, seed)
+
+    save_stage1_checkpoint(checkpoint_dir / "sdf_stage1_final.pt", sdf_net, dataset, optimizer, scheduler, iterations, history, seed)
+    with open(log_dir / "stage1_training_log.json", "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2)
+    return sdf_net, history

@@ -1,23 +1,37 @@
-Scan,Method,Accuracy_mm,Completeness_mm,CD_Mean_mm,CD_Med_mm,F1_1mm_pct,F1_2mm_pct
-Scan 105,"SDF-GS Refine (Viz Mesh, Ours)",1.894,1.481,1.687,0.801,56.3,74.6
-Scan 105,"SDF-GS Refine (Pure Metric, Ours)",2.013,1.605,1.809,0.946,51.5,71.5
-Scan 105,Ours (MVC Surface Cloud),0.713,0.958,0.835,0.522,75.8,91.9
-Scan 105,Thesis Original SDF-GS (Stage 2),,,2.800,,,
-Scan 105,SuGaR (CVPR 2024),6.953,6.990,6.971,,6.3,24.2
-Scan 105,GOF (CVPR 2024),6.801,8.679,7.740,,1.0,16.6
-Scan 24,"SDF-GS Refine (Viz Mesh, Ours)",1.577,1.544,1.561,0.763,58.5,79.0
-Scan 24,"SDF-GS Refine (Pure Metric, Ours)",1.734,1.818,1.776,0.997,49.6,73.9
-Scan 24,Ours (MVC Surface Cloud),0.665,0.913,0.789,0.467,79.1,93.3
-Scan 24,Thesis Original SDF-GS (Stage 2),,,3.070,,,
-Scan 24,PGSR (CVPR 2024),8.227,30.978,19.603,,11.4,
-Scan 24,2DGS (SIGGRAPH 2024),10.059,30.913,20.486,,8.9,
-Scan 24,SuGaR (CVPR 2024),24.940,31.710,28.320,,8.9,
-Scan 37,SDF-GS Refine (Stage 1 Metric),3.322,2.324,2.823,1.503,39.5,58.3
-Scan 37,"SDF-GS Refine (Viz Mesh, Ours)",3.402,2.281,2.842,1.380,41.9,60.4
-Scan 37,"SDF-GS Refine (Pure Metric, Ours)",3.585,2.544,3.065,1.695,36.4,54.7
-Scan 37,Ours (MVC Surface Cloud),0.840,0.999,0.919,0.560,74.5,91.6
-Scan 37,Thesis Original SDF-GS (Stage 2),,,5.970,,,
-Scan 37,2DGS (SIGGRAPH 2024),23.416,33.749,28.582,,1.2,
-Scan 37,SuGaR (CVPR 2024),23.452,37.526,30.489,,4.1,
-Mean (3 Scans),Thesis Original SDF-GS (Stage 2),,,3.947,,,
-Mean (3 Scans),"SDF-GS Refine (Viz Mesh, Ours)",2.291,1.769,2.030,0.981,52.2,71.3
+Scan,Method,Paradigm,Accuracy_mm,Completeness_mm,CD_Mean_mm,CD_Med_mm,F1_1mm_pct,F1_2mm_pct,F1_5mm_pct,Raw_Unculled_mm,Near_GT_pct
+Scan 24,PGSR (IEEE TVCG 2025),Pre-hoc,0.341,0.437,0.389,0.276,96.3,98.1,99.4,3.6,100.0
+Scan 24,GOF (ACM TOG 2024),Post-hoc,0.350,0.418,0.384,0.245,94.6,98.2,99.5,,90.8
+Scan 24,2DGS (SIGGRAPH 2024),Pre-hoc,0.655,0.728,0.692,0.538,82.6,97.1,99.5,4.5,100.0
+Scan 24,Ours (MVC Surface Cloud T=0.5),Point Cloud,0.665,0.913,0.789,0.467,79.1,93.3,99.0,,100.0
+Scan 24,Pretrained 3DGS Centers,Point Cloud,1.263,1.093,1.178,0.736,65.3,85.4,97.5,,100.0
+Scan 24,SDF-GS Refine (Stage 1 Trimmed),Post-hoc,1.640,1.800,1.720,0.951,51.0,73.7,93.1,,100.0
+Scan 24,SDF-GS Refine (Stage 2 Trimmed),Post-hoc,1.658,1.820,1.739,0.961,50.6,74.3,93.0,,100.0
+Scan 24,SDF-GS Refine (Final Viz Mesh),Post-hoc,1.501,1.546,1.524,0.727,59.3,79.3,93.7,10.21,100.0
+Scan 24,SuGaR (CVPR 2024),Post-hoc,4.913,1.266,3.090,1.465,51.1,63.0,,,87.5
+Scan 37,PGSR (IEEE TVCG 2025),Pre-hoc,0.615,0.550,0.582,0.352,90.0,95.3,98.7,,100.0
+Scan 37,GOF (ACM TOG 2024),Post-hoc,0.808,0.709,0.758,0.370,83.3,91.7,98.4,,90.4
+Scan 37,2DGS (SIGGRAPH 2024),Pre-hoc,1.094,0.946,1.020,0.587,72.7,88.1,98.2,,100.0
+Scan 37,Ours (MVC Surface Cloud T=0.5),Point Cloud,0.840,0.999,0.919,0.560,74.5,91.6,98.4,,100.0
+Scan 37,Pretrained 3DGS Centers,Point Cloud,1.415,0.898,1.156,0.700,63.4,83.2,97.5,,100.0
+Scan 37,SDF-GS Refine (Stage 1 Trimmed),Post-hoc,3.178,2.324,2.751,1.442,40.8,59.3,82.8,,100.0
+Scan 37,SDF-GS Refine (Stage 2 Trimmed),Post-hoc,3.439,2.545,2.992,1.625,37.7,55.8,80.4,,100.0
+Scan 37,SDF-GS Refine (Final Viz Mesh),Post-hoc,3.264,2.284,2.774,1.320,43.2,61.4,81.3,3.89,100.0
+Scan 37,SuGaR (CVPR 2024),Post-hoc,4.223,0.905,2.564,0.800,61.1,73.1,,,81.8
+Scan 105,PGSR (IEEE TVCG 2025),Pre-hoc,0.474,0.697,0.585,0.396,86.0,96.7,99.5,,100.0
+Scan 105,GOF (ACM TOG 2024),Post-hoc,0.636,1.073,0.855,0.595,72.2,92.7,98.9,,76.7
+Scan 105,2DGS (SIGGRAPH 2024),Pre-hoc,0.523,0.727,0.625,0.387,84.8,95.6,99.4,,100.0
+Scan 105,Ours (MVC Surface Cloud T=0.5),Point Cloud,0.713,0.958,0.835,0.522,75.8,91.9,98.8,,100.0
+Scan 105,Pretrained 3DGS Centers,Point Cloud,1.352,1.053,1.202,0.697,63.6,82.5,97.2,,100.0
+Scan 105,SDF-GS Refine (Stage 1 Trimmed),Post-hoc,1.831,1.587,1.709,0.874,53.2,73.1,92.0,,100.0
+Scan 105,SDF-GS Refine (Stage 2 Trimmed),Post-hoc,1.900,1.609,1.754,0.900,52.5,72.1,91.2,,100.0
+Scan 105,SDF-GS Refine (Final Viz Mesh),Post-hoc,1.786,1.485,1.636,0.754,57.3,75.0,91.7,3.63,100.0
+Scan 105,SuGaR (CVPR 2024),Post-hoc,2.608,1.343,1.975,0.674,62.9,78.1,,,82.9
+Mean (3 Scans),PGSR (IEEE TVCG 2025),Pre-hoc,0.477,0.561,0.519,0.342,90.7,96.7,99.2,3.60,100.0
+Mean (3 Scans),GOF (ACM TOG 2024),Post-hoc,0.598,0.733,0.666,0.403,83.4,94.2,98.9,449.60,86.0
+Mean (3 Scans),2DGS (SIGGRAPH 2024),Pre-hoc,0.757,0.800,0.779,0.504,80.0,93.6,99.0,4.50,100.0
+Mean (3 Scans),Ours (MVC Surface Cloud T=0.5),Point Cloud,0.739,0.957,0.848,0.516,76.5,92.3,98.7,,100.0
+Mean (3 Scans),Pretrained 3DGS Centers,Point Cloud,1.343,1.015,1.179,0.711,64.1,83.7,97.4,,100.0
+Mean (3 Scans),SDF-GS Refine (Stage 1 Trimmed),Post-hoc,2.217,1.904,2.060,1.089,48.4,68.7,89.3,,100.0
+Mean (3 Scans),SDF-GS Refine (Stage 2 Trimmed),Post-hoc,2.332,1.991,2.162,1.162,46.9,67.4,88.2,,100.0
+Mean (3 Scans),SDF-GS Refine (Final Viz Mesh),Post-hoc,2.184,1.772,1.978,0.934,53.3,71.9,88.9,5.91,100.0
+Mean (3 Scans),SuGaR (CVPR 2024),Post-hoc,3.915,1.171,2.543,0.980,58.3,71.4,84.0,107.30,84.1

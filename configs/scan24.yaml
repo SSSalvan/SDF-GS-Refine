@@ -1,0 +1,64 @@
+scan_id: 24
+scan_name: scan24
+seed: 42
+
+paths:
+  ply_path: data/dtu_scan24/point_cloud/iteration_7000/point_cloud.ply
+  cameras_json: data/dtu_scan24/cameras.json
+  images_dir: ""
+  gt_ply: data/dtu_gt/stl024_total.ply
+  cameras_npz: data/dtu_eval/scan24/cameras.npz
+  obs_mask: data/dtu_eval/ObsMask/ObsMask24_10.mat
+  plane_mat: data/dtu_eval/ObsMask/Plane24_total.mat
+  output_dir: outputs/scan24
+
+sampling:
+  stride: 4
+  tau_surface: 0.5
+  tau_freespace: 0.9
+  mvc_thresh_mm: 2.5
+  min_consistent_views: 2
+  rel_depth_tol: 0.015
+  normal_cos_tol: 0.5
+  num_band_samples: 450000
+  imls_knn: 16
+
+model:
+  coarse_res: 64
+  fine_res: 224
+  hidden_dim: 160
+  num_layers: 5
+  n_freqs: 6
+  residual_scale: 0.22
+  use_hash_grid: true
+  hash_resolutions: [128, 256, 384, 512, 768]
+  hash_table_size: 262144
+  hash_feat_dim: 2
+
+stage1:
+  iterations: 3500
+  lr_mlp: 0.0005
+  lr_grid: 0.0001
+  w_surf: 15.0
+  w_imls: 10.0
+  w_normal: 2.5
+  w_eikonal: 0.5
+  w_free: 2.0
+  w_lap: 0.05
+
+stage2:
+  iterations: 1000
+  surface_band_norm: 0.025
+  max_xyz_drift_norm: 0.008
+  w_pull_sdf: 10.0
+  w_align_normal: 2.0
+  w_trust_anchor: 25.0
+
+mesh:
+  resolution: 480
+  coarse_grid_res: 80
+  newton_steps: 5
+  imls_refine_steps: 2
+  visibility_max_dist_norm: 0.032
+  min_component_ratio: 0.03
+  taubin_iterations: 3

@@ -171,3 +171,100 @@ def psnr(rendered: torch.Tensor, target: torch.Tensor,
     if mse <= 0:
         return float("inf")
     return 20.0 * math.log10(max_value) - 10.0 * math.log10(mse)
+
+
+class SDFTrainingLoss(torch.nn.Module):
+    """Unified ArgonHigh Stage-1 SDF loss (Surface + IMLS + Normal + Eikonal + Free + Laplacian + Anchor)."""
+
+    def __init__(
+        self,
+        w_surf: float = 15.0,
+        w_imls: float = 10.0,
+        w_normal: float = 2.5,
+        w_eikonal: float = 0.5,
+        w_free: float = 2.0,
+        w_lap: float = 0.05,
+        w_anchor: float = 2.0,
+    ):
+        super().__init__()
+        self.w_surf = float(w_surf)
+        self.w_imls = float(w_imls)
+        self.w_normal = float(w_normal)
+        self.w_eikonal = float(w_eikonal)
+        self.w_free = float(w_free)
+        self.w_lap = float(w_lap)
+        self.w_anchor = float(w_anchor)
+
+    def forward(
+        self,
+        sdf_net,
+        x_surf: torch.Tensor,
+        n_surf: torch.Tensor,
+        q_band: torch.Tensor,
+        sdf_band_target: torch.Tensor,
+        nrm_band_target: torch.Tensor,
+        x_free: torch.Tensor,
+        d_free_min: torch.Tensor,
+        x_eik: torch.Tensor,
+        eps_fd: float = 0.004,
+    ) -> Dict[str, torch.Tensor]:
+        f_surf, grad_surf, lap_surf = sdf_net.forward_with_fd_grad_and_laplacian(x_surf, eps=eps_fd)
+        loss_surf = torch.mean(torch.abs(f_surf))
+
+        grad_surf_unit = F.normalize(grad_surf, dim=-1)
+        cos_surf = torch.sum(grad_surf_unit * n_surf, dim=-1)
+        loss_normal_surf = torch.mean(1.0 - cos_surf) + 0.5 * torch.mean(torch.abs(grad_surf_unit - n_surf))
+
+        f_band, grad_band, lap_band = sdf_net.forward_with_fd_grad_and_laplacian(q_band, eps=eps_fd)
+        loss_imls = F.smooth_l1_loss(f_band, sdf_band_target, beta=0.005)
+
+        grad_band_unit = F.normalize(grad_band, dim=-1)
+        cos_band = torch.sum(grad_band_unit * nrm_band_target, dim=-1)
+        loss_normal_band = torch.mean(1.0 - cos_band)
+        loss_normal = 0.65 * loss_normal_surf + 0.35 * loss_normal_band
+
+        _, grad_eik, lap_eik = sdf_net.forward_with_fd_grad_and_laplacian(x_eik, eps=eps_fd)
+        all_grads = torch.cat([grad_surf, grad_band, grad_eik], dim=0)
+        grad_norms = torch.norm(all_grads, dim=-1)
+        loss_eikonal = torch.mean((grad_norms - 1.0) ** 2)
+
+        loss_lap = (
+            0.4 * torch.mean(torch.abs(lap_surf))
+            + 0.4 * torch.mean(torch.abs(lap_band))
+            + 0.2 * torch.mean(torch.abs(lap_eik))
+        )
+
+        if x_free.numel() > 0:
+            f_free = sdf_net(x_free)
+            hinge = F.relu(d_free_min - f_free)
+            barrier = 0.05 * torch.exp(-20.0 * f_free)
+            loss_free = torch.mean(hinge + barrier)
+        else:
+            loss_free = torch.tensor(0.0, device=x_surf.device)
+
+        loss_anchor = (
+            torch.mean((sdf_net.coarse_grid - sdf_net.coarse_anchor) ** 2)
+            + 0.1 * torch.mean(sdf_net.fine_grid ** 2)
+        )
+
+        loss_total = (
+            self.w_surf * loss_surf
+            + self.w_imls * loss_imls
+            + self.w_normal * loss_normal
+            + self.w_eikonal * loss_eikonal
+            + self.w_free * loss_free
+            + self.w_lap * loss_lap
+            + self.w_anchor * loss_anchor
+        )
+
+        return {
+            "loss_total": loss_total,
+            "loss_surf": loss_surf.detach(),
+            "loss_imls": loss_imls.detach(),
+            "loss_normal": loss_normal.detach(),
+            "loss_eikonal": loss_eikonal.detach(),
+            "loss_free": loss_free.detach(),
+            "loss_lap": loss_lap.detach(),
+            "loss_anchor": loss_anchor.detach(),
+            "grad_norm_mean": grad_norms.mean().detach(),
+        }

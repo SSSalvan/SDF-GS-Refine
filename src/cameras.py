@@ -44,6 +44,36 @@ class CameraPose:
     t_w2c: np.ndarray        # (3,) world-to-camera translation
     alpha_mask: Optional[np.ndarray] = None  # (H, W) float32 in [0, 1] if available
 
+    @property
+    def H(self) -> int:
+        return int(self.height)
+
+    @property
+    def W(self) -> int:
+        return int(self.width)
+
+    @property
+    def R(self) -> np.ndarray:
+        return self.R_w2c
+
+    @property
+    def t(self) -> np.ndarray:
+        return self.t_w2c
+
+    @property
+    def center(self) -> np.ndarray:
+        return self.C_world
+
+    @property
+    def K(self) -> np.ndarray:
+        return np.array(
+            [[self.fx, 0.0, self.cx], [0.0, self.fy, self.cy], [0.0, 0.0, 1.0]],
+            dtype=np.float32,
+        )
+
+
+Camera = CameraPose
+
 
 def load_cameras_json(
     cameras_json_path: str | Path,
@@ -146,11 +176,11 @@ def compute_colmap_to_dtu_sim3(
 
     for i, cam in enumerate(cameras):
         w_key = f"world_mat_{i}"
-        s_key = f"scale_mat_{i}"
         if w_key not in npz:
             continue
-        P = npz[w_key] @ (npz[s_key] if s_key in npz else np.eye(4))
-        P34 = P[:3, :4].astype(np.float64)
+        # DTU world_mat_i maps DTU millimeter world -> image pixels, so its
+        # null space yields camera centers in official DTU millimeter units.
+        P34 = npz[w_key][:3, :4].astype(np.float64)
         # Camera center is null-space of P[:3, :4]: P34 @ [C; 1] = 0
         _, _, Vt = np.linalg.svd(P34)
         C_dtu = Vt[-1, :3] / Vt[-1, 3]
@@ -555,98 +585,3 @@ def validate_scan_paths(
         raise FileNotFoundError(
             f"Missing required files for DTU scan{scan_id}:\n" + "\n".join(missing)
         )
-
-
-# --------------------------------------------------------------------------- #
-# Pinhole Camera Model & Loaders
-# --------------------------------------------------------------------------- #
-
-class Camera:
-    """A single calibrated pinhole camera: intrinsics K, world-to-cam [R|t]."""
-
-    def __init__(self, K, R, t, H, W, img_name=None):
-        self.K = np.asarray(K, dtype=np.float32)
-        self.R = np.asarray(R, dtype=np.float32)
-        self.t = np.asarray(t, dtype=np.float32)
-        self.H, self.W = int(H), int(W)
-        self.img_name = img_name
-        self.center = (-self.R.T @ self.t).astype(np.float32)
-
-    def rays(self, device, stride: int = 1):
-        """Generate one ray per pixel (subsampled by stride). Returns (origins, dirs, (ys, xs))."""
-        ys, xs = np.meshgrid(np.arange(0, self.H, stride), np.arange(0, self.W, stride), indexing="ij")
-        pix = np.stack([xs.ravel(), ys.ravel(), np.ones_like(xs).ravel()], axis=1).astype(np.float32)
-        Kinv = np.linalg.inv(self.K)
-        cam_dirs = (Kinv @ pix.T).T
-        world_dirs = (self.R.T @ cam_dirs.T).T
-        world_dirs = world_dirs / np.linalg.norm(world_dirs, axis=1, keepdims=True)
-        origins = np.tile(self.center[None, :], (world_dirs.shape[0], 1))
-        return (torch.tensor(origins, device=device, dtype=torch.float32),
-                torch.tensor(world_dirs, device=device, dtype=torch.float32),
-                (ys.ravel(), xs.ravel()))
-
-
-def rq3(A):
-    """RQ decomposition of a 3x3 matrix (used to split K and R from P[:, :3])."""
-    Q, R = np.linalg.qr(np.flipud(A).T)
-    R = np.flipud(R.T)
-    Q = Q.T
-    R = np.fliplr(R)
-    Q = np.flipud(Q)
-    T = np.diag(np.sign(np.diag(R)))
-    R = R @ T
-    Q = T @ Q
-    return R, Q
-
-
-def decompose_projection(P):
-    """Standard RQ-decomposition of a 3x4 camera matrix P = K[R|t]."""
-    M = P[:, :3]
-    K, R = rq3(M)
-    t = np.linalg.inv(K) @ P[:, 3]
-    K = K / K[2, 2]
-    return K, R, t
-
-
-def load_dtu_cameras(npz_path: str | Path, H: int = 512, W: int = 512) -> List[Camera]:
-    """Parse an IDR/NeuS-style cameras_sphere.npz into a list of Camera objects."""
-    data = np.load(npz_path)
-    n_cams = len([k for k in data.files if k.startswith("world_mat_")])
-    cams = []
-    for i in range(n_cams):
-        world_mat = data[f"world_mat_{i}"].astype(np.float64)
-        scale_mat = data[f"scale_mat_{i}"].astype(np.float64) if f"scale_mat_{i}" in data.files \
-            else np.eye(4)
-        P = (world_mat @ scale_mat)[:3, :4]
-        K, R, t = decompose_projection(P)
-        cams.append(Camera(K, R, t, H, W))
-    return cams
-
-
-def load_cameras_auto(npz_path: str | Path, resolution: Tuple[int, int] = (512, 512)) -> Tuple[List[Camera], float]:
-    """Automatically load cameras from npz and return (cameras, scale)."""
-    H, W = resolution
-    cams = load_dtu_cameras(npz_path, H, W)
-    return cams, 1.0
-
-
-def load_official_3dgs_cameras(json_path: str | Path) -> List[Camera]:
-    """Parse 3DGS cameras.json into a list of Camera objects."""
-    with open(json_path, "r", encoding="utf-8") as f:
-        entries = json.load(f)
-
-    cams = []
-    for e in entries:
-        W, H = int(e["width"]), int(e["height"])
-        fx, fy = float(e["fx"]), float(e["fy"])
-        cx, cy = W / 2.0, H / 2.0
-        K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], dtype=np.float64)
-
-        R_c2w = np.array(e["rotation"], dtype=np.float64)
-        position = np.array(e["position"], dtype=np.float64)
-
-        R_w2c = R_c2w.T
-        t_w2c = -R_w2c @ position
-
-        cams.append(Camera(K, R_w2c, t_w2c, H, W, img_name=e.get("img_name")))
-    return cams

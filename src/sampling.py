@@ -18,7 +18,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 import torch
 
-from .cameras import Camera
+try:
+    from .cameras import Camera
+except ImportError:  # ArgonHigh cameras.py defines CameraPose
+    from .cameras import CameraPose as Camera  # type: ignore
 from .config import GaussianConfig, SamplingConfig, TransmittanceConfig
 from .gaussian import GaussianModel
 from .io_utils import ensure_dir, sha256_text
@@ -619,4 +622,311 @@ def load_bundle(path: str | Path, device: str = "cpu") -> SampleBundle:
         torch.as_tensor(data["bounds_min"], dtype=torch.float32, device=device),
         torch.as_tensor(data["bounds_max"], dtype=torch.float32, device=device),
         {},
+    )
+
+
+# --------------------------------------------------------------------------- #
+# ArgonHigh MVC Surface Extraction & IMLS Supervision Dataset
+# --------------------------------------------------------------------------- #
+@dataclass
+class SupervisionDataset:
+    """Normalized & World-Space Geometric Supervision Dataset for SDF Training & Refinement."""
+
+    pts_world: np.ndarray
+    normals_world: np.ndarray
+    colors_rgb: np.ndarray
+    center: np.ndarray
+    scale_norm: float
+    pts_norm: np.ndarray
+    normals_norm: np.ndarray
+    q_band_norm: np.ndarray
+    sdf_band_norm: np.ndarray
+    nrm_band_norm: np.ndarray
+    free_pts_norm: np.ndarray
+    free_dist_norm: np.ndarray
+
+    @classmethod
+    def from_npz(cls, cache_path: str | Path) -> "SupervisionDataset":
+        data = np.load(str(cache_path))
+        return cls(
+            pts_world=np.asarray(data["pts_world"], dtype=np.float32),
+            normals_world=np.asarray(data["nrms_world"], dtype=np.float32),
+            colors_rgb=np.asarray(data["cols_rgb"], dtype=np.float32),
+            center=np.asarray(data["center"], dtype=np.float32),
+            scale_norm=float(np.asarray(data["scale_norm"]).ravel()[0]),
+            pts_norm=np.asarray(data["pts_norm"], dtype=np.float32),
+            normals_norm=np.asarray(data["nrms_norm"], dtype=np.float32),
+            q_band_norm=np.asarray(data["q_band"], dtype=np.float32),
+            sdf_band_norm=np.asarray(data["sdf_band"], dtype=np.float32),
+            nrm_band_norm=np.asarray(data["nrm_band"], dtype=np.float32),
+            free_pts_norm=np.asarray(data["free_pts"], dtype=np.float32),
+            free_dist_norm=np.asarray(data["free_dist"], dtype=np.float32),
+        )
+
+
+def _refine_normals_pca_knn(
+    pts: np.ndarray,
+    normals_init: np.ndarray,
+    k: int = 24,
+    pca_blend: float = 0.35,
+) -> Tuple[np.ndarray, float]:
+    """Refine normals using local k-NN covariance PCA blended toward initial outward normals."""
+    from scipy.spatial import cKDTree
+    if len(pts) < k + 2:
+        return normals_init, 1.0
+    tree = cKDTree(pts)
+    _, nn_idx = tree.query(pts, k=k, workers=-1)
+    nbrs = pts[nn_idx]
+    diff = nbrs - nbrs.mean(axis=1, keepdims=True)
+    n_pts = len(pts)
+    chunk = 50000
+    pca_normals = np.empty_like(normals_init)
+    for s in range(0, n_pts, chunk):
+        e = min(n_pts, s + chunk)
+        d_c = diff[s:e]
+        cov = np.einsum("bki,bkj->bij", d_c, d_c) / float(k)
+        _, evecs = np.linalg.eigh(cov)
+        n_pca = evecs[:, :, 0].astype(np.float32)
+        dot = np.sum(n_pca * normals_init[s:e], axis=-1, keepdims=True)
+        pca_normals[s:e] = np.where(dot < 0.0, -n_pca, n_pca)
+    blended = (1.0 - pca_blend) * normals_init + pca_blend * pca_normals
+    blended /= np.linalg.norm(blended, axis=-1, keepdims=True) + 1e-12
+    sub_idx = np.arange(0, n_pts, max(1, n_pts // 20000))
+    agreement = float(np.mean(np.sum(blended[sub_idx, None, :] * blended[nn_idx[sub_idx, 1:9]], axis=-1) > 0.0))
+    return blended.astype(np.float32), agreement
+
+
+def extract_mvc_point_cloud(
+    model: GaussianModel,
+    cameras: Sequence[Camera],
+    stride: int = 4,
+    tau_surface: float = 0.5,
+    tau_freespace: float = 0.9,
+    min_consistent_views: int = 2,
+    rel_depth_tol: float = 0.015,
+    normal_cos_tol: float = 0.5,
+    use_alpha_masks: bool = True,
+    keep_largest_cc: bool = True,
+    cc_radius_quantile: float = 0.025,
+    cameras_npz_path: Optional[str | Path] = None,
+    plane_mat_path: Optional[str | Path] = None,
+    plane_margin_mm: float = -2.0,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Dict[str, float]]:
+    """Run ray-Gaussian transmittance across cameras and filter via Multi-View Consistency (MVC)."""
+    import scipy.io as sio
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    from .cameras import compute_colmap_to_dtu_sim3, transform_points_sim3
+    from .transmittance import render_camera_transmittance_gpu
+
+    n_cams = len(cameras)
+    view_results = []
+    H_s, W_s = 0, 0
+    for cam in cameras:
+        res = render_camera_transmittance_gpu(
+            model=model,
+            cam=cam,
+            stride=stride,
+            tau_surface=tau_surface,
+            tau_freespace=tau_freespace,
+            use_alpha_mask=use_alpha_masks,
+        )
+        view_results.append(res)
+        H_s, W_s = res["depth_map"].shape
+
+    depth_maps = np.stack([r["depth_map"] for r in view_results], axis=0)
+    normal_maps = np.stack([r["normal_map"] for r in view_results], axis=0)
+    R_w2c_all = np.stack([c.R_w2c for c in cameras], axis=0)
+    t_w2c_all = np.stack([c.t_w2c for c in cameras], axis=0)
+    fx_all = np.array([c.fx for c in cameras], dtype=np.float32)
+    fy_all = np.array([c.fy for c in cameras], dtype=np.float32)
+    cx_all = np.array([c.cx for c in cameras], dtype=np.float32)
+    cy_all = np.array([c.cy for c in cameras], dtype=np.float32)
+    C_all = np.stack([c.C_world for c in cameras], axis=0)[:, None, :]
+
+    raw_total = 0
+    mvc_pts_list, mvc_nrm_list, mvc_col_list = [], [], []
+    free_pts_list, free_dist_list = [], []
+    rng = np.random.default_rng(42)
+
+    for v_idx, res in enumerate(view_results):
+        pts, nrms, cols = res["pts_hit"], res["normals_hit"], res["colors_hit"]
+        rays_o, rays_d = res["rays_o"], res["rays_d"]
+        t_hit, t_free = res["t_hit"], res["t_free"]
+        M = len(pts)
+        raw_total += M
+        if M == 0:
+            continue
+
+        X_cam = np.einsum("vij,mj->vmi", R_w2c_all, pts) + t_w2c_all[:, None, :]
+        z_proj = X_cam[:, :, 2]
+        u_proj = fx_all[:, None] * (X_cam[:, :, 0] / np.maximum(z_proj, 1e-4)) + cx_all[:, None]
+        v_proj = fy_all[:, None] * (X_cam[:, :, 1] / np.maximum(z_proj, 1e-4)) + cy_all[:, None]
+        ix = np.rint((u_proj - (stride // 2)) / stride).astype(np.int32)
+        iy = np.rint((v_proj - (stride // 2)) / stride).astype(np.int32)
+        in_bounds = (z_proj > 0.1) & (ix >= 0) & (ix < W_s) & (iy >= 0) & (iy < H_s)
+        ix_c = np.clip(ix, 0, W_s - 1)
+        iy_c = np.clip(iy, 0, H_s - 1)
+
+        v_arange = np.arange(n_cams)[:, None]
+        d_lookup = depth_maps[v_arange, iy_c, ix_c]
+        n_lookup = normal_maps[v_arange, iy_c, ix_c, :]
+        t_proj = np.linalg.norm(pts[None, :, :] - C_all, axis=-1)
+        rel_err = np.abs(t_proj - d_lookup) / np.maximum(t_proj, 1e-4)
+        cos_sim = np.sum(n_lookup * nrms[None, :, :], axis=-1)
+
+        consistent = in_bounds & np.isfinite(d_lookup) & (rel_err <= rel_depth_tol) & (cos_sim >= normal_cos_tol)
+        consistent[v_idx, :] = False
+        keep = np.sum(consistent, axis=0) >= min_consistent_views
+        if np.any(keep):
+            mvc_pts_list.append(pts[keep])
+            mvc_nrm_list.append(nrms[keep])
+            mvc_col_list.append(cols[keep])
+            ro_k, rd_k, th_k, tf_k = rays_o[keep], rays_d[keep], t_hit[keep], t_free[keep]
+            n_k = len(th_k)
+            sub = rng.choice(n_k, size=min(n_k, 1600), replace=False)
+            for frac in [0.35, 0.65, 0.88]:
+                t_sample = frac * tf_k[sub]
+                free_pts_list.append(ro_k[sub] + t_sample[:, None] * rd_k[sub])
+                free_dist_list.append(np.maximum(th_k[sub] - t_sample, 1e-3))
+
+    if len(mvc_pts_list) == 0:
+        raise RuntimeError("No points survived Multi-View Consistency filtering.")
+
+    pts_mvc = np.concatenate(mvc_pts_list, axis=0).astype(np.float32)
+    nrms_mvc = np.concatenate(mvc_nrm_list, axis=0).astype(np.float32)
+    cols_mvc = np.concatenate(mvc_col_list, axis=0).astype(np.float32)
+    free_pts = np.concatenate(free_pts_list, axis=0).astype(np.float32)
+    free_dist = np.concatenate(free_dist_list, axis=0).astype(np.float32)
+    n_after_mvc = len(pts_mvc)
+
+    if cameras_npz_path is not None and Path(cameras_npz_path).exists():
+        try:
+            sim_s, sim_R, sim_t = compute_colmap_to_dtu_sim3(list(cameras), cameras_npz_path)
+            pts_dtu = transform_points_sim3(pts_mvc, sim_s, sim_R, sim_t)
+            npz_cal = np.load(cameras_npz_path)
+            if "scale_mat_0" in npz_cal:
+                S0 = npz_cal["scale_mat_0"].astype(np.float32)
+                in_sphere = np.linalg.norm(pts_dtu - S0[:3, 3][None, :], axis=-1) <= (1.08 * float(S0[0, 0]))
+            else:
+                in_sphere = np.ones(len(pts_dtu), dtype=bool)
+            above_plane = np.ones(len(pts_dtu), dtype=bool)
+            if not use_alpha_masks and plane_mat_path is not None and Path(plane_mat_path).exists():
+                P_plane = sio.loadmat(str(plane_mat_path))["P"].astype(np.float32).ravel()
+                pts_hom = np.concatenate([pts_dtu, np.ones((len(pts_dtu), 1), dtype=np.float32)], axis=-1)
+                above_plane = (pts_hom @ P_plane) >= plane_margin_mm
+            cal_keep = in_sphere & above_plane
+            if np.sum(cal_keep) > 5000:
+                pts_mvc, nrms_mvc, cols_mvc = pts_mvc[cal_keep], nrms_mvc[cal_keep], cols_mvc[cal_keep]
+        except Exception as exc:
+            print(f"[sampling] Calibration pre-filter skipped: {exc}")
+
+    if keep_largest_cc and len(pts_mvc) > 2000:
+        if len(pts_mvc) > 250000:
+            sub_idx = rng.choice(len(pts_mvc), size=250000, replace=False)
+            pts_mvc, nrms_mvc, cols_mvc = pts_mvc[sub_idx], nrms_mvc[sub_idx], cols_mvc[sub_idx]
+        tree = cKDTree(pts_mvc)
+        dists, nn_idx = tree.query(pts_mvc, k=12, workers=-1)
+        r_thresh = float(np.quantile(dists[:, -1], 1.0 - cc_radius_quantile)) * 2.2
+        valid_edges = dists[:, 1:] <= r_thresh
+        rows = np.repeat(np.arange(len(pts_mvc)), 11)[valid_edges.ravel()]
+        cols_g = nn_idx[:, 1:].ravel()[valid_edges.ravel()]
+        adj = csr_matrix((np.ones(len(rows), dtype=np.int8), (rows, cols_g)), shape=(len(pts_mvc), len(pts_mvc)))
+        n_comp, labels = connected_components(adj, directed=False)
+        if n_comp > 1:
+            counts = np.bincount(labels)
+            max_c = counts.max()
+            main_comp = int(np.argmax(counts))
+            keep_comp = np.zeros(n_comp, dtype=bool)
+            keep_comp[main_comp] = True
+            main_centroid = pts_mvc[labels == main_comp].mean(axis=0)
+            main_span = np.percentile(np.linalg.norm(pts_mvc[labels == main_comp] - main_centroid, axis=-1), 95)
+            for cid in range(n_comp):
+                if counts[cid] >= 0.05 * max_c:
+                    c_centroid = pts_mvc[labels == cid].mean(axis=0)
+                    if np.linalg.norm(c_centroid - main_centroid) <= 1.35 * main_span:
+                        keep_comp[cid] = True
+            cc_mask = keep_comp[labels]
+            pts_mvc, nrms_mvc, cols_mvc = pts_mvc[cc_mask], nrms_mvc[cc_mask], cols_mvc[cc_mask]
+
+    nrms_mvc, nrm_agreement = _refine_normals_pca_knn(pts_mvc, nrms_mvc, k=24, pca_blend=0.35)
+    stats = {
+        "raw_ray_hits": int(raw_total),
+        "mvc_filtered_hits": int(n_after_mvc),
+        "final_surface_points": int(len(pts_mvc)),
+        "mvc_retention_ratio": float(len(pts_mvc) / max(raw_total, 1)),
+        "free_space_samples": int(len(free_pts)),
+        "normal_neighbor_agreement": float(nrm_agreement),
+    }
+    return pts_mvc, nrms_mvc, cols_mvc, free_pts, free_dist, stats
+
+
+def build_imls_supervision_dataset(
+    pts_world: np.ndarray,
+    normals_world: np.ndarray,
+    colors_rgb: np.ndarray,
+    free_pts_world: np.ndarray,
+    free_dist_world: np.ndarray,
+    num_band_samples: int = 350000,
+    imls_knn: int = 16,
+    padding_factor: float = 1.15,
+    seed: int = 42,
+) -> SupervisionDataset:
+    """Normalize surface points into [-1, 1]^3 and precompute multi-scale IMLS targets."""
+    from scipy.spatial import cKDTree
+    rng = np.random.default_rng(seed)
+    p_min = np.percentile(pts_world, 0.2, axis=0)
+    p_max = np.percentile(pts_world, 99.8, axis=0)
+    center = (0.5 * (p_min + p_max)).astype(np.float32)
+    half_span = float(np.max(np.abs(pts_world - center[None, :])))
+    scale_norm = float(half_span * padding_factor)
+
+    pts_norm = ((pts_world - center[None, :]) / scale_norm).astype(np.float32)
+    normals_norm = (normals_world / (np.linalg.norm(normals_world, axis=-1, keepdims=True) + 1e-12)).astype(np.float32)
+
+    free_norm = ((free_pts_world - center[None, :]) / scale_norm).astype(np.float32)
+    free_d_norm = (free_dist_world / scale_norm).astype(np.float32)
+    in_box = np.all(np.abs(free_norm) <= 0.98, axis=-1)
+    free_norm, free_d_norm = free_norm[in_box], free_d_norm[in_box]
+
+    tree = cKDTree(pts_norm)
+    n_fine = int(0.45 * num_band_samples)
+    n_med = int(0.35 * num_band_samples)
+    n_coarse = num_band_samples - n_fine - n_med
+
+    qf = pts_norm[rng.integers(0, len(pts_norm), size=n_fine)] + rng.normal(0.0, 0.004, size=(n_fine, 1)).astype(np.float32) * normals_norm[rng.integers(0, len(pts_norm), size=n_fine)]
+    qm = pts_norm[rng.integers(0, len(pts_norm), size=n_med)] + rng.normal(0.0, 0.015, size=(n_med, 1)).astype(np.float32) * normals_norm[rng.integers(0, len(pts_norm), size=n_med)]
+    qc = pts_norm[rng.integers(0, len(pts_norm), size=n_coarse)] + rng.uniform(-0.05, 0.05, size=(n_coarse, 3)).astype(np.float32)
+    q_band = np.clip(np.concatenate([qf, qm, qc], axis=0), -0.98, 0.98).astype(np.float32)
+
+    chunk = 50000
+    sdf_band = np.empty((len(q_band),), dtype=np.float32)
+    nrm_band = np.empty((len(q_band), 3), dtype=np.float32)
+    for s in range(0, len(q_band), chunk):
+        e = min(len(q_band), s + chunk)
+        q_c = q_band[s:e]
+        dists, nn_idx = tree.query(q_c, k=imls_knn, workers=-1)
+        sigma = np.maximum(dists[:, 2:3], 1e-4)
+        w = np.exp(-0.5 * (dists / sigma) ** 2).astype(np.float32)
+        w /= np.sum(w, axis=-1, keepdims=True) + 1e-12
+        p_nn, n_nn = pts_norm[nn_idx], normals_norm[nn_idx]
+        proj = np.sum((q_c[:, None, :] - p_nn) * n_nn, axis=-1)
+        sdf_band[s:e] = np.sum(w * proj, axis=-1)
+        nrm_c = np.sum(w[:, :, None] * n_nn, axis=1)
+        nrm_band[s:e] = nrm_c / (np.linalg.norm(nrm_c, axis=-1, keepdims=True) + 1e-12)
+
+    if len(free_norm) > 0:
+        d_nn_free, idx_nn_free = tree.query(free_norm, k=1, workers=-1)
+        vec_free = free_norm - pts_norm[idx_nn_free]
+        sign_free = np.sum(vec_free * normals_norm[idx_nn_free], axis=-1)
+        valid_free = (d_nn_free >= 0.008) & (sign_free > 0.0)
+        free_norm = free_norm[valid_free]
+        free_d_norm = np.minimum(free_d_norm[valid_free], d_nn_free[valid_free].astype(np.float32))
+
+    return SupervisionDataset(
+        pts_world=pts_world, normals_world=normals_world, colors_rgb=colors_rgb,
+        center=center, scale_norm=scale_norm, pts_norm=pts_norm, normals_norm=normals_norm,
+        q_band_norm=q_band, sdf_band_norm=sdf_band, nrm_band_norm=nrm_band,
+        free_pts_norm=free_norm, free_dist_norm=free_d_norm,
     )
