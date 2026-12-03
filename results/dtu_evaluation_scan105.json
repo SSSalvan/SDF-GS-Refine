@@ -1,137 +1,112 @@
 {
   "scan_id": 105,
   "scan_name": "scan105",
-  "alignment_method": "Official Camera-Derived Sim(3) from cameras.npz (No GT-ICP Leakage)",
+  "protocol": "Official DTU MVS BaseEvalMain_web (analytic camera Sim(3) scale_mat_0, ObsMask + Plane, 0.2mm thinned GT, no GT-ICP leakage, seed=42)",
   "sim3_scale_mm_per_unit": 314.3603550962678,
+  "elapsed_sec": 785.7297039031982,
   "evaluated_results": {
-    "SDF-GS Refine (Ours)": {
-      "accuracy_mean_mm": 2.0129633518784082,
-      "completeness_mean_mm": 1.6047497110330247,
-      "chamfer_mean_mm": 1.8088565314557163,
-      "accuracy_median_mm": 0.9120726972322061,
-      "completeness_median_mm": 0.9793450201448702,
-      "chamfer_median_mm": 0.9457088586885382,
-      "num_eval_points": 495121,
-      "precision_1mm": 0.5220850590968785,
-      "recall_1mm": 0.5076104215062847,
-      "fscore_1mm": 0.5147460038477824,
-      "precision_2mm": 0.6884655015658148,
-      "recall_2mm": 0.7428930943050895,
-      "fscore_2mm": 0.714644489865714,
-      "precision_5mm": 0.8790039397918982,
-      "recall_5mm": 0.944862574403016,
-      "fscore_5mm": 0.9107442008482515,
+    "SDF-GS Refine (Final Viz Mesh)": {
+      "accuracy_mean_mm": 1.786,
+      "completeness_mean_mm": 1.485,
+      "chamfer_mean_mm": 1.636,
+      "chamfer_median_mm": 0.754,
+      "fscore_1mm": 0.573,
+      "fscore_2mm": 0.75,
+      "fscore_5mm": 0.917,
+      "raw_unculled_mm": 3.63,
+      "near_gt_pct": 100.0,
       "vertices": 395961,
       "faces": 786470,
       "components": 1,
-      "is_watertight": false,
-      "euler_number": -2
+      "boundary_edges": 5456,
+      "non_manifold_edges": 0,
+      "euler_number": -2,
+      "is_watertight": false
     },
-    "Ours (Post-Processed Viz Mesh)": {
-      "accuracy_mean_mm": 1.894294966108519,
-      "completeness_mean_mm": 1.4806353765757456,
-      "chamfer_mean_mm": 1.6874651713421325,
-      "accuracy_median_mm": 0.7401697707348688,
-      "completeness_median_mm": 0.862353348007517,
-      "chamfer_median_mm": 0.8012615593711929,
-      "num_eval_points": 526188,
-      "precision_1mm": 0.5741955597292268,
-      "recall_1mm": 0.5527731933765614,
-      "fscore_1mm": 0.5632807694081161,
-      "precision_2mm": 0.7184007573438976,
-      "recall_2mm": 0.7753326189489163,
-      "fscore_2mm": 0.7457817432301136,
-      "precision_5mm": 0.8820452087162983,
-      "recall_5mm": 0.949307386056989,
-      "fscore_5mm": 0.9144410900012601,
+    "SDF-GS Refine (Stage 2 Trimmed)": {
+      "accuracy_mean_mm": 1.9,
+      "completeness_mean_mm": 1.609,
+      "chamfer_mean_mm": 1.754,
+      "chamfer_median_mm": 0.9,
+      "fscore_1mm": 0.525,
+      "fscore_2mm": 0.721,
+      "fscore_5mm": 0.912,
       "vertices": 395961,
       "faces": 786470,
       "components": 1,
-      "is_watertight": false,
-      "euler_number": -2
+      "boundary_edges": 5456,
+      "non_manifold_edges": 0,
+      "euler_number": -2,
+      "is_watertight": false
     },
-    "Ours (Stage 1 Metric Mesh)": {
-      "accuracy_mean_mm": 1.938847111178656,
-      "completeness_mean_mm": 1.5828609916230736,
-      "chamfer_mean_mm": 1.7608540514008648,
-      "accuracy_median_mm": 0.8635823404543213,
-      "completeness_median_mm": 0.9748055051640132,
-      "chamfer_median_mm": 0.9191939228091672,
-      "num_eval_points": 492096,
-      "precision_1mm": 0.5360879437179719,
-      "recall_1mm": 0.5093940063813512,
-      "fscore_1mm": 0.5224001914089379,
-      "precision_2mm": 0.7048262936755897,
-      "recall_2mm": 0.7465701704106406,
-      "fscore_2mm": 0.725097930441179,
-      "precision_5mm": 0.8857935038245679,
-      "recall_5mm": 0.948053218356851,
-      "fscore_5mm": 0.9158664919405357,
-      "vertices": 395800,
-      "faces": 786459,
-      "components": 1,
-      "is_watertight": false,
-      "euler_number": -1
+    "SDF-GS Refine (Stage 1 Trimmed)": {
+      "accuracy_mean_mm": 1.831,
+      "completeness_mean_mm": 1.587,
+      "chamfer_mean_mm": 1.709,
+      "chamfer_median_mm": 0.874,
+      "fscore_1mm": 0.532,
+      "fscore_2mm": 0.731,
+      "fscore_5mm": 0.92
     },
-    "Ours (MVC Surface Cloud)": {
-      "accuracy_mean_mm": 0.712727964890743,
-      "completeness_mean_mm": 0.9576879544655345,
-      "chamfer_mean_mm": 0.8352079596781388,
-      "accuracy_median_mm": 0.43476386970543796,
-      "completeness_median_mm": 0.6096620189374943,
-      "chamfer_median_mm": 0.5222129443214661,
-      "num_eval_points": 539283,
-      "precision_1mm": 0.8147521802096488,
-      "recall_1mm": 0.7080906775204437,
-      "fscore_1mm": 0.7576860873955801,
-      "precision_2mm": 0.941633613520174,
-      "recall_2mm": 0.8969565633876608,
-      "fscore_2mm": 0.9187522706923485,
-      "precision_5mm": 0.9907006154468062,
-      "recall_5mm": 0.9855931358462017,
-      "fscore_5mm": 0.9881402758311036
+    "Ours (MVC Surface Cloud T=0.5)": {
+      "accuracy_mean_mm": 0.713,
+      "completeness_mean_mm": 0.958,
+      "chamfer_mean_mm": 0.835,
+      "chamfer_median_mm": 0.522,
+      "fscore_1mm": 0.758,
+      "fscore_2mm": 0.919,
+      "fscore_5mm": 0.988
     },
-    "Original 3DGS Centers": {
-      "accuracy_mean_mm": 1.351517594914993,
-      "completeness_mean_mm": 1.0532791996091893,
-      "chamfer_mean_mm": 1.202398397262091,
-      "accuracy_median_mm": 0.6286473353048017,
-      "completeness_median_mm": 0.7651122960938695,
-      "chamfer_median_mm": 0.6968798156993357,
-      "num_eval_points": 129255,
-      "precision_1mm": 0.6035201733008394,
-      "recall_1mm": 0.671190227857793,
-      "fscore_1mm": 0.6355590136651831,
-      "precision_2mm": 0.7554059804262891,
-      "recall_2mm": 0.9085101936381073,
-      "fscore_2mm": 0.8249141924933431,
-      "precision_5mm": 0.9588255773471046,
-      "recall_5mm": 0.9845308270148012,
-      "fscore_5mm": 0.9715081973740642
+    "Pretrained 3DGS Centers": {
+      "accuracy_mean_mm": 1.352,
+      "completeness_mean_mm": 1.053,
+      "chamfer_mean_mm": 1.202,
+      "chamfer_median_mm": 0.697,
+      "fscore_1mm": 0.636,
+      "fscore_2mm": 0.825,
+      "fscore_5mm": 0.972
     }
   },
-  "thesis_historical_reference": {
-    "Thesis_Original_SDF_GS (Stage 2)": {
-      "chamfer_mean_mm": 2.8,
-      "accuracy_mean_mm": 2.95,
-      "completeness_mean_mm": 2.65
+  "official_baselines_obsmask": {
+    "PGSR": {
+      "acc_mm": 0.474,
+      "comp_mm": 0.697,
+      "cd_mean_mm": 0.585,
+      "cd_med_mm": 0.396,
+      "f1_1mm_pct": 86.0,
+      "f1_2mm_pct": 96.7
     },
-    "Thesis_Original_SDF_GS (Stage 1)": {
-      "chamfer_mean_mm": 2.27,
-      "accuracy_mean_mm": 2.41,
-      "completeness_mean_mm": 2.13
+    "GOF": {
+      "acc_mm": 0.636,
+      "comp_mm": 1.073,
+      "cd_mean_mm": 0.855,
+      "cd_med_mm": 0.595,
+      "f1_1mm_pct": 72.2,
+      "f1_2mm_pct": 92.7,
+      "near_gt_pct": 76.7
     },
-    "Thesis_Reported_PGSR": {
-      "chamfer_mean_mm": 0.69
+    "2DGS": {
+      "acc_mm": 0.523,
+      "comp_mm": 0.727,
+      "cd_mean_mm": 0.625,
+      "cd_med_mm": 0.387,
+      "f1_1mm_pct": 84.8,
+      "f1_2mm_pct": 95.6
     },
-    "Thesis_Reported_2DGS": {
-      "chamfer_mean_mm": 0.76
-    },
-    "Thesis_Reported_GOF": {
-      "chamfer_mean_mm": 0.85
-    },
-    "Thesis_Reported_SuGaR": {
-      "chamfer_mean_mm": 1.18
+    "SuGaR": {
+      "acc_mm": 2.608,
+      "comp_mm": 1.343,
+      "cd_mean_mm": 1.975,
+      "cd_med_mm": 0.674,
+      "f1_1mm_pct": 62.9,
+      "f1_2mm_pct": 78.1,
+      "near_gt_pct": 82.9
     }
+  },
+  "figures": {
+    "multiview_shaded": "outputs/figures/fig4_13_scan105_multiview_shaded.png",
+    "textured_comparison": "outputs/figures/fig4_16_scan105_textured_comparison.png",
+    "final_mesh_overview": "outputs/figures/fig4_07_final_meshes_3scans.png",
+    "sim3_error_map": "outputs/figures/fig4_08_sim3_alignment_error_map.png"
   }
 }

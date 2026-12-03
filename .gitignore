@@ -14,7 +14,7 @@ __pycache__/
 *.bin
 checkpoints/
 run_artifacts/
-outputs/
+outputs/scan*/
 SDF-GS-Refine-implementation/run_artifacts/
 
 # Large mesh and point cloud binaries (>50MB)

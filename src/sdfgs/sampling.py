@@ -711,6 +711,7 @@ def extract_mvc_point_cloud(
     cameras_npz_path: Optional[str | Path] = None,
     plane_mat_path: Optional[str | Path] = None,
     plane_margin_mm: float = -2.0,
+    mvc_thresh_mm: Optional[float] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Dict[str, float]]:
     """Run ray-Gaussian transmittance across cameras and filter via Multi-View Consistency (MVC)."""
     import scipy.io as sio
@@ -719,6 +720,14 @@ def extract_mvc_point_cloud(
     from scipy.spatial import cKDTree
     from .cameras import compute_colmap_to_dtu_sim3, transform_points_sim3
     from .transmittance import render_camera_transmittance_gpu
+
+    sim3_cache: Optional[Tuple[float, np.ndarray, np.ndarray]] = None
+    if cameras_npz_path is not None and Path(cameras_npz_path).exists():
+        try:
+            sim_s_pre, sim_R_pre, sim_t_pre = compute_colmap_to_dtu_sim3(list(cameras), cameras_npz_path)
+            sim3_cache = (float(sim_s_pre), sim_R_pre, sim_t_pre)
+        except Exception:
+            sim3_cache = None
 
     n_cams = len(cameras)
     view_results = []
@@ -774,9 +783,13 @@ def extract_mvc_point_cloud(
         n_lookup = normal_maps[v_arange, iy_c, ix_c, :]
         t_proj = np.linalg.norm(pts[None, :, :] - C_all, axis=-1)
         rel_err = np.abs(t_proj - d_lookup) / np.maximum(t_proj, 1e-4)
+        if mvc_thresh_mm is not None and sim3_cache is not None:
+            depth_ok = (np.abs(t_proj - d_lookup) * sim3_cache[0]) <= float(mvc_thresh_mm)
+        else:
+            depth_ok = rel_err <= rel_depth_tol
         cos_sim = np.sum(n_lookup * nrms[None, :, :], axis=-1)
 
-        consistent = in_bounds & np.isfinite(d_lookup) & (rel_err <= rel_depth_tol) & (cos_sim >= normal_cos_tol)
+        consistent = in_bounds & np.isfinite(d_lookup) & depth_ok & (cos_sim >= normal_cos_tol)
         consistent[v_idx, :] = False
         keep = np.sum(consistent, axis=0) >= min_consistent_views
         if np.any(keep):

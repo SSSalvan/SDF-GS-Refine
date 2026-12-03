@@ -147,6 +147,32 @@ class TestRepoConsistency(unittest.TestCase):
         for key, cd in lookup.items():
             self.assertLess(cd, 5.0, f"Unexpected uncalibrated CD value for {key}: {cd}")
 
+    def test_outputs_figures_and_summary_json_synced(self) -> None:
+        """All 18 thesis figures exist in outputs/figures/ and summary_all_scans.json matches official ObsMask CD."""
+        import json
+
+        fig_dir = REPO_ROOT / "outputs" / "figures"
+        pngs = sorted(fig_dir.glob("*.png"))
+        self.assertEqual(len(pngs), 18, f"Expected 18 thesis figures, found {len(pngs)}")
+
+        summary = json.loads((REPO_ROOT / "results" / "summary_all_scans.json").read_text(encoding="utf-8"))
+        self.assertAlmostEqual(summary["mean_3_scans"]["SDF-GS_Refine_Final_Viz"]["cd_mean_mm"], 1.978, places=3)
+        self.assertAlmostEqual(
+            summary["scans"]["scan24"]["evaluated_results"]["SDF-GS Refine (Final Viz Mesh)"]["chamfer_mean_mm"],
+            1.524,
+            places=3,
+        )
+        self.assertAlmostEqual(
+            summary["scans"]["scan37"]["evaluated_results"]["SDF-GS Refine (Final Viz Mesh)"]["chamfer_mean_mm"],
+            2.774,
+            places=3,
+        )
+        self.assertAlmostEqual(
+            summary["scans"]["scan105"]["evaluated_results"]["SDF-GS Refine (Final Viz Mesh)"]["chamfer_mean_mm"],
+            1.636,
+            places=3,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

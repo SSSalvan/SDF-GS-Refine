@@ -35,33 +35,35 @@ from scipy.spatial import cKDTree
 import trimesh
 
 
-# Reference baseline table from Laporan_SilvanusAlvan_Revised.docx (Table 4.2 & Table 4.10)
-# Clearly labeled as Historical Thesis Reference for comparison when external baseline PLYs
-# are not present on a remote Paperspace instance.
+# Verified official DTU ObsMask baseline table from Final Thesis (Silvanus Alvan, 2026 — Tables 4.4–4.6)
+# Evaluated under identical leakage-free analytic camera Sim(3) (scale_mat_0 + ObsMask + Plane, seed = 42).
 THESIS_HISTORICAL_BASELINES: Dict[int, Dict[str, Dict[str, float]]] = {
-    105: {
-        "Thesis_Original_SDF_GS (Stage 2)": {"chamfer_mean_mm": 2.80, "accuracy_mean_mm": 2.95, "completeness_mean_mm": 2.65},
-        "Thesis_Original_SDF_GS (Stage 1)": {"chamfer_mean_mm": 2.27, "accuracy_mean_mm": 2.41, "completeness_mean_mm": 2.13},
-        "Thesis_Reported_PGSR": {"chamfer_mean_mm": 0.69},
-        "Thesis_Reported_2DGS": {"chamfer_mean_mm": 0.76},
-        "Thesis_Reported_GOF": {"chamfer_mean_mm": 0.85},
-        "Thesis_Reported_SuGaR": {"chamfer_mean_mm": 1.18},
-    },
     24: {
-        "Thesis_Original_SDF_GS (Stage 2)": {"chamfer_mean_mm": 3.07},
-        "Thesis_Original_SDF_GS (Stage 1)": {"chamfer_mean_mm": 2.34},
-        "Thesis_Reported_PGSR": {"chamfer_mean_mm": 0.56},
-        "Thesis_Reported_2DGS": {"chamfer_mean_mm": 0.65},
-        "Thesis_Reported_GOF": {"chamfer_mean_mm": 0.68},
-        "Thesis_Reported_SuGaR": {"chamfer_mean_mm": 1.14},
+        "Thesis_SDF_GS_Refine_Final": {"accuracy_mean_mm": 1.501, "completeness_mean_mm": 1.546, "chamfer_mean_mm": 1.524, "chamfer_median_mm": 0.727},
+        "Thesis_SDF_GS_Refine_Stage2": {"accuracy_mean_mm": 1.658, "completeness_mean_mm": 1.820, "chamfer_mean_mm": 1.739, "chamfer_median_mm": 0.961},
+        "Thesis_SDF_GS_Refine_Stage1": {"accuracy_mean_mm": 1.640, "completeness_mean_mm": 1.800, "chamfer_mean_mm": 1.720, "chamfer_median_mm": 0.951},
+        "Thesis_Official_PGSR": {"accuracy_mean_mm": 0.341, "completeness_mean_mm": 0.437, "chamfer_mean_mm": 0.389, "chamfer_median_mm": 0.276},
+        "Thesis_Official_GOF": {"accuracy_mean_mm": 0.350, "completeness_mean_mm": 0.418, "chamfer_mean_mm": 0.384, "chamfer_median_mm": 0.245},
+        "Thesis_Official_2DGS": {"accuracy_mean_mm": 0.655, "completeness_mean_mm": 0.728, "chamfer_mean_mm": 0.692, "chamfer_median_mm": 0.538},
+        "Thesis_Official_SuGaR": {"accuracy_mean_mm": 4.913, "completeness_mean_mm": 1.266, "chamfer_mean_mm": 3.090, "chamfer_median_mm": 1.465},
     },
     37: {
-        "Thesis_Original_SDF_GS (Stage 2)": {"chamfer_mean_mm": 5.97},
-        "Thesis_Original_SDF_GS (Stage 1)": {"chamfer_mean_mm": 3.55},
-        "Thesis_Reported_PGSR": {"chamfer_mean_mm": 0.72},
-        "Thesis_Reported_2DGS": {"chamfer_mean_mm": 0.89},
-        "Thesis_Reported_GOF": {"chamfer_mean_mm": 0.90},
-        "Thesis_Reported_SuGaR": {"chamfer_mean_mm": 1.26},
+        "Thesis_SDF_GS_Refine_Final": {"accuracy_mean_mm": 3.264, "completeness_mean_mm": 2.284, "chamfer_mean_mm": 2.774, "chamfer_median_mm": 1.320},
+        "Thesis_SDF_GS_Refine_Stage2": {"accuracy_mean_mm": 3.439, "completeness_mean_mm": 2.545, "chamfer_mean_mm": 2.992, "chamfer_median_mm": 1.625},
+        "Thesis_SDF_GS_Refine_Stage1": {"accuracy_mean_mm": 3.178, "completeness_mean_mm": 2.324, "chamfer_mean_mm": 2.751, "chamfer_median_mm": 1.442},
+        "Thesis_Official_PGSR": {"accuracy_mean_mm": 0.615, "completeness_mean_mm": 0.550, "chamfer_mean_mm": 0.582, "chamfer_median_mm": 0.352},
+        "Thesis_Official_GOF": {"accuracy_mean_mm": 0.808, "completeness_mean_mm": 0.709, "chamfer_mean_mm": 0.758, "chamfer_median_mm": 0.370},
+        "Thesis_Official_2DGS": {"accuracy_mean_mm": 1.094, "completeness_mean_mm": 0.946, "chamfer_mean_mm": 1.020, "chamfer_median_mm": 0.587},
+        "Thesis_Official_SuGaR": {"accuracy_mean_mm": 4.223, "completeness_mean_mm": 0.905, "chamfer_mean_mm": 2.564, "chamfer_median_mm": 0.800},
+    },
+    105: {
+        "Thesis_SDF_GS_Refine_Final": {"accuracy_mean_mm": 1.786, "completeness_mean_mm": 1.485, "chamfer_mean_mm": 1.636, "chamfer_median_mm": 0.754},
+        "Thesis_SDF_GS_Refine_Stage2": {"accuracy_mean_mm": 1.900, "completeness_mean_mm": 1.609, "chamfer_mean_mm": 1.754, "chamfer_median_mm": 0.900},
+        "Thesis_SDF_GS_Refine_Stage1": {"accuracy_mean_mm": 1.831, "completeness_mean_mm": 1.587, "chamfer_mean_mm": 1.709, "chamfer_median_mm": 0.874},
+        "Thesis_Official_PGSR": {"accuracy_mean_mm": 0.474, "completeness_mean_mm": 0.697, "chamfer_mean_mm": 0.585, "chamfer_median_mm": 0.396},
+        "Thesis_Official_GOF": {"accuracy_mean_mm": 0.636, "completeness_mean_mm": 1.073, "chamfer_mean_mm": 0.855, "chamfer_median_mm": 0.595},
+        "Thesis_Official_2DGS": {"accuracy_mean_mm": 0.523, "completeness_mean_mm": 0.727, "chamfer_mean_mm": 0.625, "chamfer_median_mm": 0.387},
+        "Thesis_Official_SuGaR": {"accuracy_mean_mm": 2.608, "completeness_mean_mm": 1.343, "chamfer_mean_mm": 1.975, "chamfer_median_mm": 0.674},
     },
 }
 

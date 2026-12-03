@@ -65,6 +65,11 @@ def run_stage1_from_config(
         gaussians = GaussianModel.from_ply(ply_path)
         cameras = load_cameras_json(cam_path)
 
+        mvc_thresh_mm = float(
+            mvc_thresh_mm_override
+            if mvc_thresh_mm_override is not None
+            else sampling_cfg.get("mvc_thresh_mm", 2.5)
+        )
         pts_w, nrm_w, rgb, free_w, free_d, stats = extract_mvc_point_cloud(
             model=gaussians,
             cameras=cameras,
@@ -76,6 +81,7 @@ def run_stage1_from_config(
             normal_cos_tol=float(sampling_cfg.get("normal_cos_tol", 0.5)),
             cameras_npz_path=paths.get("cameras_npz") or None,
             plane_mat_path=paths.get("plane_mat") or None,
+            mvc_thresh_mm=mvc_thresh_mm,
         )
         dataset = build_imls_supervision_dataset(
             pts_world=pts_w,

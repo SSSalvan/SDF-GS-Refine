@@ -48,10 +48,10 @@ All methods are evaluated under the **identical, leakage-free analytic camera $\
 | **PGSR** *(Pre-hoc, IEEE TVCG 2025)* | 0.389 | 0.582 | 0.585 | **0.519** / 0.342 | 91% / 99% | 3.6 mm (100.0%) |
 | **GOF\*** *(Post-hoc, ACM TOG 2024)* | 0.384 | 0.758 | 0.855 | **0.666** / 0.403 | 83% / 99% | 449.6 mm (86.0%) |
 | **2DGS** *(Pre-hoc, SIGGRAPH 2024)* | 0.692 | 1.020 | 0.625 | **0.779** / 0.504 | 80% / 99% | 4.5 mm (100.0%) |
-| **SDF-GS Refine (Ours, Post-hoc Thesis)** | **1.524** | **2.774** | **1.636** | **1.978** / **0.934** | **53.3%** / **88.9%** | **5.9 mm (100.0%)** |
+| **SDF-GS Refine (Ours, Post-hoc Thesis)** | **1.524** | **2.774** | **1.636** | **1.978** / **0.934** | **53.3%** / **88.9%** | **5.91 mm (100.0%)** |
 | **SuGaR\*** *(Post-hoc, CVPR 2024)* | 3.090 | 2.564 | 1.975 | **2.543** / 0.980 | 58% / 84% | 107.3 mm (84.1%) |
 
-*\*GOF and SuGaR retain 9.2%–23.3% and 12.5%–18.2% background floating debris outside the GT bounding box prior to ObsMask culling, whereas SDF-GS Refine keeps **100.0%** of vertices inside the object volume.*
+*\*GOF and SuGaR retain 9.2%–23.3% and 12.5%–18.2% background vertices outside the GT object bounding box prior to ObsMask culling, whereas SDF-GS Refine keeps **100.0%** of vertices inside the GT object bounding box (`Near-GT = 100.0%`).*
 
 ### 2. Pipeline Stage Progression & Topology (Tables 4.2, 4.4, 4.5)
 
@@ -66,7 +66,53 @@ All methods are evaluated under the **identical, leakage-free analytic camera $\
 
 > **Optional Post-Thesis v2 Module (`src/sdfgs/nba_sdf.py`)**: An experimental post-hoc extraction extension (*Curvature-Debiased Hermite Bisector-Plane Projection + Project-First Adaptive Anisotropic Support Trimming*) is included separately under `src/sdfgs/nba_sdf.py` (`--nba_sdf` flag). Without retraining Stage 1/2 checkpoints, it further reduces mean DTU CD from `1.978 mm` to **`1.138 mm`** (`scan24: 1.012 mm`, `scan37: 1.405 mm`, `scan105: 0.997 mm`; `F1@1mm = 66.6%`). The thesis baseline results above remain untouched and reproducible by default.
 
-*Official benchmark tables and raw training logs are stored in `results/`.*
+*Official benchmark tables and raw training logs are stored in `results/`, and all 18 thesis figures (Figures 3.1–4.16) are included under `outputs/figures/`.*
+
+---
+
+## Visual Results & Thesis Output Figures
+
+### System Architecture (Figure 3.2)
+![System Architecture](outputs/figures/fig3_02_system_architecture.png)
+
+### Final Reconstructed Meshes Across DTU Scans 24, 37, and 105 (Figure 4.7)
+![Final Meshes](outputs/figures/fig4_07_final_meshes_3scans.png)
+
+### Stage Progression Ablation & Baseline Comparison (Figures 4.9 & 4.10)
+| 6-Stage Pipeline Progression (Fixed $480^3$ MC) | Quantitative Comparison vs. 4 Baselines (DTU ObsMask) |
+| :---: | :---: |
+| ![Stage Progression](outputs/figures/fig4_09_stage_progression_ablation.png) | ![Baseline Comparison](outputs/figures/fig4_10_baseline_chamfer_comparison.png) |
+
+### Multi-View Shaded Mesh Comparisons vs. Baselines (Figures 4.11–4.13)
+| DTU Scan 24 (Building) | DTU Scan 37 (Scissors) | DTU Scan 105 (Bear) |
+| :---: | :---: | :---: |
+| ![Scan 24 Shaded](outputs/figures/fig4_11_scan24_multiview_shaded.png) | ![Scan 37 Shaded](outputs/figures/fig4_12_scan37_multiview_shaded.png) | ![Scan 105 Shaded](outputs/figures/fig4_13_scan105_multiview_shaded.png) |
+
+<details>
+<summary><b>Complete Index of All 18 Thesis Figures in <code>outputs/figures/</code></b></summary>
+
+| Thesis Figure | File | Description |
+| :--- | :--- | :--- |
+| Figure 3.1 | [fig3_01_pipeline_flowchart.png](outputs/figures/fig3_01_pipeline_flowchart.png) | Research pipeline & analytic DTU protocol flowchart |
+| Figure 3.2 | [fig3_02_system_architecture.png](outputs/figures/fig3_02_system_architecture.png) | Hybrid SDF + Trust-Region Coupled Refinement architecture |
+| Figure 4.1 | [fig4_01_mvc_surface_cloud.png](outputs/figures/fig4_01_mvc_surface_cloud.png) | MVC $T(t)=0.5$ supervised surface point clouds (650k pts/scan) |
+| Figure 4.2 | [fig4_02_stage1_convergence.png](outputs/figures/fig4_02_stage1_convergence.png) | Stage 1 Hybrid SDF training loss convergence (3,500 iters) |
+| Figure 4.3 | [fig4_03_stage2_trust_region_dynamics.png](outputs/figures/fig4_03_stage2_trust_region_dynamics.png) | Stage 2 Trust-Region normal alignment & drift dynamics |
+| Figure 4.4 | [fig4_04_sdf_2d_cross_section.png](outputs/figures/fig4_04_sdf_2d_cross_section.png) | 2D slice of Stage 2 Hybrid SDF & zero-level set contour |
+| Figure 4.5 | [fig4_05_topology_visibility_trimming.png](outputs/figures/fig4_05_topology_visibility_trimming.png) | Pre-trim $480^3$ raw mesh vs. single-component open-back final mesh |
+| Figure 4.6 | [fig4_06_ewa_rendering_and_drift.png](outputs/figures/fig4_06_ewa_rendering_and_drift.png) | EWA DC-SH rendering verification & sub-mm drift control |
+| Figure 4.7 | [fig4_07_final_meshes_3scans.png](outputs/figures/fig4_07_final_meshes_3scans.png) | Final textured, shaded, and $+52^\circ$ orbit mesh renders |
+| Figure 4.8 | [fig4_08_sim3_alignment_error_map.png](outputs/figures/fig4_08_sim3_alignment_error_map.png) | Analytic $\text{Sim}(3)$ alignment & mesh-to-GT distance error map |
+| Figure 4.9 | [fig4_09_stage_progression_ablation.png](outputs/figures/fig4_09_stage_progression_ablation.png) | 6-stage pipeline progression ablation (seed = 42) |
+| Figure 4.10 | [fig4_10_baseline_chamfer_comparison.png](outputs/figures/fig4_10_baseline_chamfer_comparison.png) | Official DTU ObsMask Chamfer Distance vs. 4 baselines |
+| Figure 4.11 | [fig4_11_scan24_multiview_shaded.png](outputs/figures/fig4_11_scan24_multiview_shaded.png) | Multi-view shaded comparison on DTU `scan24` |
+| Figure 4.12 | [fig4_12_scan37_multiview_shaded.png](outputs/figures/fig4_12_scan37_multiview_shaded.png) | Multi-view shaded comparison on DTU `scan37` |
+| Figure 4.13 | [fig4_13_scan105_multiview_shaded.png](outputs/figures/fig4_13_scan105_multiview_shaded.png) | Multi-view shaded comparison on DTU `scan105` |
+| Figure 4.14 | [fig4_14_scan24_textured_comparison.png](outputs/figures/fig4_14_scan24_textured_comparison.png) | Textured vertex-color mesh vs. DTU ground-truth photo (`scan24`) |
+| Figure 4.15 | [fig4_15_scan37_textured_comparison.png](outputs/figures/fig4_15_scan37_textured_comparison.png) | Textured vertex-color mesh vs. DTU ground-truth photo (`scan37`) |
+| Figure 4.16 | [fig4_16_scan105_textured_comparison.png](outputs/figures/fig4_16_scan105_textured_comparison.png) | Textured vertex-color mesh vs. DTU ground-truth photo (`scan105`) |
+
+</details>
 
 ---
 
@@ -143,11 +189,15 @@ python -m unittest discover -s tests -p "test_*.py" -v
 │   ├── mesh.py                   # Hierarchical Marching Cubes, NR & visibility trim
 │   ├── evaluation.py             # Official DTU ObsMask + Plane evaluator
 │   └── nba_sdf.py                # Optional post-thesis v2 extractor (CD-Proj + PF-AAST)
-├── tests/                        # Unit & integration test suite
+├── tests/                        # Unit & integration test suite (11/11 passing)
+├── outputs/
+│   ├── loss_and_gradient.png     # Combined Stage 1 loss & gradient diagnostic plot
+│   └── figures/                  # All 18 verified thesis figures (Figures 3.1–4.16)
 └── results/                      # Verified DTU metrics and Stage 1–2 training loss logs
     ├── benchmark_metrics_dtu.csv            # Official DTU ObsMask table (Tables 4.4–4.6)
     ├── official_dtu_benchmark_obsmask.json  # Full structured official DTU ObsMask results
-    ├── summary_all_scans.json               # Raw GPU notebook execution summary
+    ├── dtu_evaluation_scan{24,37,105}.json  # Per-scan synced ObsMask evaluation JSONs
+    ├── summary_all_scans.json               # Unified 3-scan synced ObsMask summary
     └── training_loss_logs/                  # Stage 1 & Stage 2 loss histories
 ```
 
