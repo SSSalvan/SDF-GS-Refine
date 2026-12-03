@@ -1,6 +1,6 @@
 {
   "protocol": "Official DTU MVS BaseEvalMain_web (analytic camera Sim(3) scale_mat_0, ObsMask + Plane, 0.2mm thinned GT, no GT-ICP leakage, seed=42)",
-  "thesis_reference": "Silvanus Alvan (2026), Skripsi UPH - Tables 4.2, 4.4, 4.5, 4.6",
+  "thesis_reference": "Silvanus Alvan (2026), Skripsi UPH - Tables 4.3, 4.5, 4.6, 4.7",
   "scans": {
     "scan24": {
       "scan_id": 24,

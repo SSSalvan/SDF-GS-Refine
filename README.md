@@ -29,7 +29,7 @@ The thesis pipeline combines four tightly coupled stages:
 
 All methods are evaluated under the **identical, leakage-free analytic camera $\text{Sim}(3)$ protocol** (`scale_mat_0` from `cameras.npz`, official DTU `ObsMask` and `Plane`, 0.2 mm thinned GT, no GT-ICP alignment, `seed = 42`).
 
-### 1. Comparison Against Pre-hoc & Post-hoc Baselines (Table 4.6)
+### 1. Comparison Against Pre-hoc & Post-hoc Baselines (Table 4.7)
 
 | Method (Paradigm) | Scan 24 CD (mm) ↓ | Scan 37 CD (mm) ↓ | Scan 105 CD (mm) ↓ | **Mean CD / Med (mm)** ↓ | **Mean F1@1 / F1@5** ↑ | Raw Unculled (% Near-GT) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -41,7 +41,7 @@ All methods are evaluated under the **identical, leakage-free analytic camera $\
 
 *\*GOF and SuGaR retain 9.2%–23.3% and 12.5%–18.2% background vertices outside the GT object bounding box prior to ObsMask culling, whereas SDF-GS Refine keeps **100.0%** of vertices inside the GT object bounding box (`Near-GT = 100.0%`).*
 
-### 2. Pipeline Stage Progression & Topology (Tables 4.2, 4.4, 4.5)
+### 2. Pipeline Stage Progression & Topology (Tables 4.3, 4.5, 4.6)
 
 | Pipeline Stage (Fixed $480^3$ MC for Meshes) | Scan 24 CD | Scan 37 CD | Scan 105 CD | **Mean CD (mm)** | Mean F1@1mm | Final Mesh Topology |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -183,7 +183,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 │   ├── loss_and_gradient.png     # Combined Stage 1 loss & gradient diagnostic plot
 │   └── figures/                  # Visual pipeline overview + 18 thesis figures (Figures 3.1–4.16)
 └── results/                      # Verified DTU metrics and Stage 1–2 training loss logs
-    ├── benchmark_metrics_dtu.csv            # Official DTU ObsMask table (Tables 4.4–4.6)
+    ├── benchmark_metrics_dtu.csv            # Official DTU ObsMask table (Tables 4.5–4.7)
     ├── official_dtu_benchmark_obsmask.json  # Full structured official DTU ObsMask results
     ├── dtu_evaluation_scan{24,37,105}.json  # Per-scan synced ObsMask evaluation JSONs
     ├── summary_all_scans.json               # Unified 3-scan synced ObsMask summary

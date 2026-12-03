@@ -35,7 +35,7 @@ from scipy.spatial import cKDTree
 import trimesh
 
 
-# Verified official DTU ObsMask baseline table from Final Thesis (Silvanus Alvan, 2026 — Tables 4.4–4.6)
+# Verified official DTU ObsMask baseline table from Final Thesis (Silvanus Alvan, 2026 — Tables 4.5–4.7)
 # Evaluated under identical leakage-free analytic camera Sim(3) (scale_mat_0 + ObsMask + Plane, seed = 42).
 THESIS_HISTORICAL_BASELINES: Dict[int, Dict[str, Dict[str, float]]] = {
     24: {
