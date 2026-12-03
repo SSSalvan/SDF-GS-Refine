@@ -21,19 +21,7 @@ The thesis pipeline combines four tightly coupled stages:
 3. **Stage 2 — Trust-Region Coupled Refinement (1,000 iterations)**: Refines surface-band Gaussians ($|f_\theta(\mu)| < 0.025$) and SDF jointly with photometric + patch-NCC + pulling + normal-alignment + L2 anchor penalties, restricting Gaussian drift to **0.052–0.106 mm** while preserving DC-SH rendering on `scan105` (25.44 dB 4-view mask vs. 23.06 dB pretrained).
 4. **High-Resolution Extraction ($480^3$ Marching Cubes + 5-Step Newton-Raphson + Camera Visibility Trimming)**: Snaps vertices to $f_\theta(\mathbf{v}) = 0$, removes unobserved back-face shells and floating fragments to yield a **single connected component with 0 non-manifold edges** (open-back, non-watertight), and transfers vertex RGB colors.
 
-```
-+-----------------------+    T(t)=0.5 + MVC    +-----------------------------------------+
-| Pretrained 3DGS (7k)  | -------------------> | 650k Surface + 450k IMLS + Free-Space   |
-| (COLMAP Cameras)      |   (tau = 2.5 mm)     | (supervision_cache.npz)                 |
-+-----------------------+                      +-----------------------------------------+
-                                                                   |
-                                                                   v
-+-----------------------+   Stage 2 (1k it)    +-----------------------------------------+
-| 480^3 Marching Cubes  | <------------------- | HybridSDFNetwork (Stage 1, 3.5k it)     |
-| + 5x NR + Vis. Trim   |   Trust-Region L2    | IMLS 64^3/224^3 + HashGrid 128..768     |
-| (1 Comp, 0 Non-Manif) |   (Drift <= 0.11 mm) | + PE(6) + 5x160 Softplus(100) MLP       |
-+-----------------------+                      +-----------------------------------------+
-```
+![SDF-GS Refine Visual Pipeline Overview](outputs/figures/fig0_pipeline_overview_blender.png)
 
 ---
 
@@ -89,10 +77,11 @@ All methods are evaluated under the **identical, leakage-free analytic camera $\
 | ![Scan 24 Shaded](outputs/figures/fig4_11_scan24_multiview_shaded.png) | ![Scan 37 Shaded](outputs/figures/fig4_12_scan37_multiview_shaded.png) | ![Scan 105 Shaded](outputs/figures/fig4_13_scan105_multiview_shaded.png) |
 
 <details>
-<summary><b>Complete Index of All 18 Thesis Figures in <code>outputs/figures/</code></b></summary>
+<summary><b>Complete Index of All Figures in <code>outputs/figures/</code> (Overview + 18 Thesis Figures)</b></summary>
 
 | Thesis Figure | File | Description |
 | :--- | :--- | :--- |
+| Visual Overview | [fig0_pipeline_overview_blender.png](outputs/figures/fig0_pipeline_overview_blender.png) | 5-stage visual pipeline overview rendered in Blender 3D |
 | Figure 3.1 | [fig3_01_pipeline_flowchart.png](outputs/figures/fig3_01_pipeline_flowchart.png) | Research pipeline & analytic DTU protocol flowchart |
 | Figure 3.2 | [fig3_02_system_architecture.png](outputs/figures/fig3_02_system_architecture.png) | Hybrid SDF + Trust-Region Coupled Refinement architecture |
 | Figure 4.1 | [fig4_01_mvc_surface_cloud.png](outputs/figures/fig4_01_mvc_surface_cloud.png) | MVC $T(t)=0.5$ supervised surface point clouds (650k pts/scan) |
@@ -192,7 +181,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 ├── tests/                        # Unit & integration test suite (11/11 passing)
 ├── outputs/
 │   ├── loss_and_gradient.png     # Combined Stage 1 loss & gradient diagnostic plot
-│   └── figures/                  # All 18 verified thesis figures (Figures 3.1–4.16)
+│   └── figures/                  # Visual pipeline overview + 18 thesis figures (Figures 3.1–4.16)
 └── results/                      # Verified DTU metrics and Stage 1–2 training loss logs
     ├── benchmark_metrics_dtu.csv            # Official DTU ObsMask table (Tables 4.4–4.6)
     ├── official_dtu_benchmark_obsmask.json  # Full structured official DTU ObsMask results
